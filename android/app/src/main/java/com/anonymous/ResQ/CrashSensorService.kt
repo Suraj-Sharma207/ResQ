@@ -79,7 +79,7 @@ class CrashSensorService : Service(), SensorEventListener {
         }
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("🚨 ResQ SOS Active")
+            .setContentTitle("ResQ SOS Active")
             .setContentText("Monitoring accelerometer in the background.")
             .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -194,7 +194,7 @@ class CrashSensorService : Service(), SensorEventListener {
                     try {
                         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                         val emergencyNotification = NotificationCompat.Builder(this, EMERGENCY_CHANNEL_ID)
-                            .setContentTitle("🚨 POTENTIAL CRASH DETECTED!")
+                            .setContentTitle("POTENTIAL CRASH DETECTED!")
                             .setContentText("Emergency countdown active. View screen to cancel.")
                             .setSmallIcon(R.drawable.ic_notification)
                             .setPriority(NotificationCompat.PRIORITY_MAX)
