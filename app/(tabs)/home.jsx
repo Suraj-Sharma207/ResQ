@@ -243,6 +243,11 @@ export default function Home() {
 
 
   const activateSOSMonitoring = async () => {
+    // Clear any stale live session so a fresh SOS enable never triggers an immediate SMS
+    await clearLiveSession();
+    liveSessionActiveRef.current = false;
+    setLiveSession(null);
+
     try {
       await startSOSBackgroundMode();
     } catch (err) {
@@ -312,7 +317,7 @@ export default function Home() {
 
     console.log("Collision detected! Routing to Alert Screen for 30-sec countdown.");
 
-    router.push("/alert");
+    router.replace("/alert");
   }, isOn);
 
   const openMap = () => {

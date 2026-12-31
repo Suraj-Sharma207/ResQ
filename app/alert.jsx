@@ -29,6 +29,8 @@ import {
 } from "../services/storageService";
 import { sendSMS } from "../services/smsService";
 
+const COUNTDOWN_SECONDS = 30;
+const REDIRECT_DELAY_MS = 3000;
 const GPS_FETCH_TIMEOUT_MS = 4000;
 const { CrashSensor } = NativeModules;
 
@@ -59,7 +61,7 @@ const getCurrentPositionWithTimeout = async (timeoutMs) => {
 };
 
 export default function Alert() {
-  const [time, setTime] = useState(30);
+  const [time, setTime] = useState(COUNTDOWN_SECONDS);
   const router = useRouter();
 
   const VIBRATION_PATTERN = [0, 500, 200, 500];
@@ -69,9 +71,25 @@ export default function Alert() {
   const [contacts, setContacts] = useState([]);
   const coordsRef = useRef(coords);
   const contactsRef = useRef(contacts);
+  const deadlineRef = useRef(null);
   const hasSentRef = useRef(false);
   const keepLockScreenRef = useRef(false);
   const redirectTimerRef = useRef(null);
+  const redirectUsesBgTimerRef = useRef(false);
+
+  const clearRedirectTimer = useCallback(() => {
+    if (redirectTimerRef.current == null) return;
+    if (
+      redirectUsesBgTimerRef.current &&
+      typeof BackgroundTimer?.clearTimeout === "function"
+    ) {
+      BackgroundTimer.clearTimeout(redirectTimerRef.current);
+    } else {
+      clearTimeout(redirectTimerRef.current);
+    }
+    redirectTimerRef.current = null;
+    redirectUsesBgTimerRef.current = false;
+  }, []);
 
   useEffect(() => {
     coordsRef.current = coords;
@@ -212,33 +230,53 @@ export default function Alert() {
     } catch (err) {
       console.error("Failed to trigger emergency SMS:", err);
     } finally {
-      redirectTimerRef.current = setTimeout(() => {
+      clearRedirectTimer();
+      const goToEmergency = () => {
+        redirectTimerRef.current = null;
+        redirectUsesBgTimerRef.current = false;
         safeStopAlert();
         keepLockScreenRef.current = true;
         router.replace("/emergency");
-      }, 3000);
+      };
+      if (
+        Platform.OS === "android" &&
+        typeof BackgroundTimer?.setTimeout === "function"
+      ) {
+        redirectUsesBgTimerRef.current = true;
+        redirectTimerRef.current = BackgroundTimer.setTimeout(
+          goToEmergency,
+          REDIRECT_DELAY_MS
+        );
+      } else {
+        redirectUsesBgTimerRef.current = false;
+        redirectTimerRef.current = setTimeout(goToEmergency, REDIRECT_DELAY_MS);
+      }
     }
-  }, [resolveEmergencyLocation, router, safeStopAlert]);
+  }, [clearRedirectTimer, resolveEmergencyLocation, router, safeStopAlert]);
 
-  // --- COUNTDOWN TIMER (no side effects inside state updater) ---
+  // --- COUNTDOWN TIMER (wall-clock deadline so duplicate ticks can never speed it up) ---
   useEffect(() => {
+    BackgroundTimer.stopBackgroundTimer();
+    deadlineRef.current = Date.now() + COUNTDOWN_SECONDS * 1000;
+    setTime(COUNTDOWN_SECONDS);
+
     BackgroundTimer.runBackgroundTimer(() => {
-      setTime((prevTime) => {
-        if (prevTime <= 1) {
-          return 0;
-        }
-        return prevTime - 1;
-      });
-    }, 1000);
+      if (deadlineRef.current == null) return;
+      const remaining = Math.max(
+        0,
+        Math.ceil((deadlineRef.current - Date.now()) / 1000)
+      );
+      setTime(remaining);
+    }, 500);
 
     return () => {
       BackgroundTimer.stopBackgroundTimer();
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
-        redirectTimerRef.current = null;
+      deadlineRef.current = null;
+      if (!keepLockScreenRef.current) {
+        clearRedirectTimer();
       }
     };
-  }, []);
+  }, [clearRedirectTimer]);
 
   // --- TRIGGER SMS EXACTLY ONCE WHEN TIMER REACHES 0 ---
   useEffect(() => {
@@ -264,10 +302,8 @@ export default function Alert() {
     hasSentRef.current = true;
     keepLockScreenRef.current = false;
     BackgroundTimer.stopBackgroundTimer();
-    if (redirectTimerRef.current) {
-      clearTimeout(redirectTimerRef.current);
-      redirectTimerRef.current = null;
-    }
+    deadlineRef.current = null;
+    clearRedirectTimer();
     safeStopAlert();
     setCrashAlertMode(false);
     if (router.canGoBack()) {
