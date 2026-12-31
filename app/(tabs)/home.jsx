@@ -57,9 +57,25 @@ export default function Home() {
     contactsRef.current = contacts;
   }, [contacts]);
 
+  // 1 = expanded ("How it works ?"), 0 = collapsed ("?")
+  const guideCollapseAnim = useRef(new Animated.Value(1)).current;
+
   // Dynamic background color animation: transitions smoothly between myCircle coral (#ff7043) and active green (#39d12f)
   const bgAnim = useRef(new Animated.Value(0)).current;
   const glowAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // Keep expanded for 3 seconds, then smoothly animate text into the ? button
+    const collapseTimer = setTimeout(() => {
+      Animated.timing(guideCollapseAnim, {
+        toValue: 0,
+        duration: 550,
+        useNativeDriver: false,
+      }).start();
+    }, 3000);
+
+    return () => clearTimeout(collapseTimer);
+  }, [guideCollapseAnim]);
 
   useEffect(() => {
     Animated.timing(bgAnim, {
@@ -393,13 +409,42 @@ export default function Home() {
 
         <View style={styles.guideButtonContainer}>
           <TouchableOpacity
-            style={styles.guideButton}
             onPress={() => setGuideVisible(true)}
             activeOpacity={0.8}
-            accessibilityLabel="How ResQ works"
+            accessibilityLabel="How it works"
             accessibilityRole="button"
           >
-            <Ionicons name="help-circle-outline" size={20} color={colors.textPrimary} />
+            <Animated.View
+              style={[
+                styles.guideButton,
+                {
+                  paddingRight: guideCollapseAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [6, 12],
+                  }),
+                },
+              ]}
+            >
+              <Ionicons name="help-circle-outline" size={20} color={colors.textPrimary} />
+              <Animated.View
+                style={{
+                  width: guideCollapseAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, 96],
+                  }),
+                  opacity: guideCollapseAnim.interpolate({
+                    inputRange: [0, 0.3, 1],
+                    outputRange: [0, 0, 1],
+                  }),
+                  overflow: "hidden",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={styles.guideButtonText} numberOfLines={1}>
+                  How it works ?
+                </Text>
+              </Animated.View>
+            </Animated.View>
           </TouchableOpacity>
         </View>
       </View>
@@ -525,14 +570,22 @@ const createStyles = (colors) =>
     },
 
     guideButton: {
-      width: 34,
+      flexDirection: "row",
+      alignItems: "center",
       height: 34,
+      paddingLeft: 6,
       borderRadius: 17,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
-      alignItems: "center",
-      justifyContent: "center",
+    },
+
+    guideButtonText: {
+      color: colors.textPrimary,
+      fontSize: 13,
+      fontWeight: "600",
+      marginLeft: 5,
+      width: 95,
     },
 
     row: {
