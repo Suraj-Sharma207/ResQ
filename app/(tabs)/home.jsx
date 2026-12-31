@@ -1,6 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Location from "expo-location";
 import { useFocusEffect, usePathname, useRouter } from "expo-router";
-import { useCallback, useState, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -15,19 +17,17 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Location from "expo-location";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import useLocation from "../../hooks/useLocation";
-import { getLocalContacts } from "../../services/storageService";
-import { 
-  setupBackgroundService, 
-  startSOSBackgroundMode, 
-  stopSOSBackgroundMode 
-} from "../../services/backgroundService";
-import useNativeShake from "../../hooks/useNativeShake";
 import UserGuideModal from "../../components/UserGuideModal";
 import { layout, useAppTheme } from "../../constants/theme";
+import useLocation from "../../hooks/useLocation";
+import useNativeShake from "../../hooks/useNativeShake";
+import {
+  setupBackgroundService,
+  startSOSBackgroundMode,
+  stopSOSBackgroundMode
+} from "../../services/backgroundService";
+import { getLocalContacts } from "../../services/storageService";
 
 
 export default function Home() {
@@ -299,10 +299,8 @@ export default function Home() {
 
         Alert.alert(
           "Alert Pop-Up Permissions Limited",
-          `SOS is enabled, but ${missingParts.join(", ")} ${
-            missingParts.length === 1 ? "is" : "are"
-          } disabled. Enable ${
-            missingParts.length === 1 ? "it" : "them"
+          `SOS is enabled, but ${missingParts.join(", ")} ${missingParts.length === 1 ? "is" : "are"
+          } disabled. Enable ${missingParts.length === 1 ? "it" : "them"
           } in Settings so the crash countdown can pop up immediately when locked or using another app.`,
           [
             { text: "Continue", style: "cancel" },

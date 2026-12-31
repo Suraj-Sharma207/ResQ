@@ -1,8 +1,9 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Image,
+  InteractionManager,
   KeyboardAvoidingView,
   NativeModules,
   Platform,
@@ -28,6 +29,7 @@ import {
 import { layout, useAppTheme } from "../../constants/theme";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+const BLOOD_GROUP_ROWS = [BLOOD_GROUPS.slice(0, 4), BLOOD_GROUPS.slice(4, 8)];
 const MAX_NAME_LENGTH = 50;
 const MAX_PHONE_INPUT_LENGTH = 14; // e.g. "+91 9876543210"
 const MAX_ADDRESS_LENGTH = 150;
@@ -84,24 +86,54 @@ export default function Profile() {
   const [errorField, setErrorField] = useState(null);
   const [focusedField, setFocusedField] = useState(null);
 
-  // Reload profile and contacts whenever the screen comes into focus
+  const isEditingRef = useRef(isEditing);
+  const userDataRef = useRef(userData);
+  const contactsRef = useRef(contacts);
+
+  useEffect(() => {
+    isEditingRef.current = isEditing;
+  }, [isEditing]);
+
+  useEffect(() => {
+    userDataRef.current = userData;
+  }, [userData]);
+
+  useEffect(() => {
+    contactsRef.current = contacts;
+  }, [contacts]);
+
+  // Reload profile and contacts after tab transition completes to keep slides smooth
   useFocusEffect(
     useCallback(() => {
-      const fetchData = async () => {
-        const localProfile = await getLocalProfile();
+      let isActive = true;
+      const task = InteractionManager.runAfterInteractions(async () => {
+        const [localProfile, localContacts] = await Promise.all([
+          getLocalProfile(),
+          getLocalContacts(),
+        ]);
+        if (!isActive) return;
+
         if (localProfile) {
           const normalized = { ...EMPTY_PROFILE, ...localProfile };
-          setUserData(normalized);
-          setDraft(normalized);
+          if (JSON.stringify(normalized) !== JSON.stringify(userDataRef.current)) {
+            setUserData(normalized);
+            if (!isEditingRef.current) {
+              setDraft(normalized);
+            }
+          }
         }
-        const localContacts = await getLocalContacts();
-        setContacts(localContacts || []);
-      };
 
-      fetchData();
+        const nextContacts = localContacts || [];
+        if (JSON.stringify(nextContacts) !== JSON.stringify(contactsRef.current)) {
+          setContacts(nextContacts);
+        }
+      });
 
-      if (emergency === "true") {
-        return () => {
+      return () => {
+        isActive = false;
+        task.cancel();
+
+        if (emergency === "true") {
           if (Platform.OS === "android") {
             const setMode = NativeModules.CrashSensor?.setCrashAlertMode;
             if (typeof setMode === "function") {
@@ -113,10 +145,8 @@ export default function Profile() {
             }
           }
           router.setParams({ emergency: undefined });
-        };
-      }
-
-      return undefined;
+        }
+      };
     }, [emergency, router])
   );
 
@@ -300,40 +330,183 @@ export default function Profile() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[
               styles.scrollContent,
-              { paddingTop: headerTopPadding },
+              {
+                paddingTop: headerTopPadding,
+                paddingBottom: 120 + insets.bottom,
+              },
             ]}
           >
-            {/* Profile heading row with single header-level Edit / Cancel + Save */}
-            <View style={styles.header}>
-              <View style={styles.headerLeft}>
+            {/* Row 1: Dedicated Top Action Bar */}
+            <View style={styles.topActionBar}>
+              {isEditing ? (
+                <>
+                  <TouchableOpacity
+                    style={styles.cancelAction}
+                    onPress={handleCancel}
+                    disabled={isSaving}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.cancelActionText}>Cancel</Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.editModeTitleWrap} pointerEvents="none">
+                    <Text style={styles.editModeTitle} numberOfLines={1}>
+                      Edit Profile
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={[styles.saveAction, isSaving && styles.btnDisabled]}
+                    onPress={handleSave}
+                    disabled={isSaving}
+                    activeOpacity={0.82}
+                  >
+                    {isSaving ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.headerSaveText}
+                      />
+                    ) : (
+                      <Text style={styles.saveActionText}>Save</Text>
+                    )}
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.screenTitle}>Profile</Text>
+
+                  <TouchableOpacity
+                    style={styles.editPill}
+                    onPress={enterEditMode}
+                    activeOpacity={0.78}
+                  >
+                    <Text style={styles.editPillText}>Edit</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+
+            {/* Row 2: Clean Identity Block */}
+            {isEditing ? (
+              <View style={styles.identityEditBlock}>
                 <TouchableOpacity
-                  style={styles.avatarContainer}
-                  onPress={isEditing ? pickPhoto : enterEditMode}
+                  style={styles.avatarContainerEdit}
+                  onPress={pickPhoto}
                   activeOpacity={0.85}
                   disabled={isSaving}
                 >
                   {displayedPhoto ? (
                     <Image
                       source={{ uri: displayedPhoto }}
-                      style={styles.avatarImage}
+                      style={styles.avatarImageEdit}
                     />
                   ) : (
-                    <View style={styles.avatarPlaceholder}>
-                      <Ionicons name="person" size={28} color={colors.avatarIcon} />
+                    <View style={styles.avatarPlaceholderEdit}>
+                      <Ionicons
+                        name="person"
+                        size={38}
+                        color={colors.avatarIcon}
+                      />
                     </View>
                   )}
-                  {isEditing && (
-                    <View style={styles.cameraIconBadge}>
-                      <Ionicons name="camera" size={12} color={colors.avatarIcon} />
+                  <View style={styles.cameraIconBadge}>
+                    <Ionicons
+                      name="camera"
+                      size={13}
+                      color={colors.avatarIcon}
+                    />
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.changePhotoBtn}
+                  onPress={pickPhoto}
+                  disabled={isSaving}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.changePhotoText}>Change photo</Text>
+                </TouchableOpacity>
+
+                {draft.photo ? (
+                  <TouchableOpacity
+                    style={styles.removePhotoBtn}
+                    onPress={() => updateDraft("photo", "")}
+                    disabled={isSaving}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.removePhotoText}>Remove photo</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : (
+              <View style={styles.identityViewRow}>
+                <TouchableOpacity
+                  style={styles.avatarContainerView}
+                  onPress={enterEditMode}
+                  activeOpacity={0.85}
+                >
+                  {displayedPhoto ? (
+                    <Image
+                      source={{ uri: displayedPhoto }}
+                      style={styles.avatarImageView}
+                    />
+                  ) : (
+                    <View style={styles.avatarPlaceholderView}>
+                      <Ionicons
+                        name="person"
+                        size={30}
+                        color={colors.avatarIcon}
+                      />
                     </View>
                   )}
                 </TouchableOpacity>
 
-                <View style={styles.headerTextContainer}>
-                  {isEditing ? (
+                <View style={styles.identityTextContainer}>
+                  <Text style={styles.userName} numberOfLines={1}>
+                    {userData.name || "ResQ User"}
+                  </Text>
+                  <Text style={styles.userSubtitle}>Safety profile</Text>
+                </View>
+              </View>
+            )}
+
+            {/* Inline validation error banner */}
+            {isEditing && errorMessage ? (
+              <View style={styles.errorBanner}>
+                <Ionicons name="alert-circle" size={16} color={colors.errorBannerText} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : null}
+
+            {/* --- PERSONAL INFO CARD (Edit Mode only) --- */}
+            {isEditing && (
+              <View style={styles.card}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.cardHeaderLeft}>
+                    <View style={styles.headerIconBg}>
+                      <Ionicons
+                        name="person"
+                        size={18}
+                        color={colors.cardHeaderIcon}
+                      />
+                    </View>
+                    <Text style={styles.cardTitle}>Personal Info</Text>
+                  </View>
+                </View>
+
+                <View style={styles.itemRow}>
+                  <View style={styles.itemIconBg}>
+                    <Ionicons
+                      name="id-card"
+                      size={15}
+                      color={colors.itemIcon}
+                    />
+                  </View>
+                  <View style={styles.itemTextContainer}>
+                    <Text style={styles.itemLabel}>Full Name</Text>
                     <TextInput
                       style={[
-                        styles.nameInput,
+                        styles.inlineInput,
                         focusedField === "name" && styles.inputFocused,
                         errorField === "name" && styles.inputError,
                       ]}
@@ -346,74 +519,10 @@ export default function Profile() {
                       maxLength={MAX_NAME_LENGTH}
                       editable={!isSaving}
                     />
-                  ) : (
-                    <Text style={styles.userName} numberOfLines={1}>
-                      {userData.name || "ResQ User"}
-                    </Text>
-                  )}
-                  <Text style={styles.userSubtitle}>Safety profile</Text>
+                  </View>
                 </View>
-              </View>
-
-              {isEditing ? (
-                <View style={styles.headerActions}>
-                  <TouchableOpacity
-                    style={styles.cancelAction}
-                    onPress={handleCancel}
-                    disabled={isSaving}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.cancelActionText}>Cancel</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.saveAction, isSaving && styles.btnDisabled]}
-                    onPress={handleSave}
-                    disabled={isSaving}
-                    activeOpacity={0.82}
-                  >
-                    {isSaving ? (
-                      <ActivityIndicator size="small" color={colors.textPrimary} />
-                    ) : (
-                      <Text style={styles.saveActionText}>Save</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <TouchableOpacity
-                  style={styles.editPill}
-                  onPress={enterEditMode}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.editPillText}>Edit</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {/* Photo helper actions while editing */}
-            {isEditing && (
-              <View style={styles.photoActionsRow}>
-                <TouchableOpacity onPress={pickPhoto} disabled={isSaving}>
-                  <Text style={styles.changePhotoText}>Change photo</Text>
-                </TouchableOpacity>
-                {draft.photo ? (
-                  <TouchableOpacity
-                    onPress={() => updateDraft("photo", "")}
-                    disabled={isSaving}
-                  >
-                    <Text style={styles.removePhotoText}>Remove photo</Text>
-                  </TouchableOpacity>
-                ) : null}
               </View>
             )}
-
-            {/* Inline validation error banner */}
-            {isEditing && errorMessage ? (
-              <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle" size={16} color={colors.errorBannerText} />
-                <Text style={styles.errorText}>{errorMessage}</Text>
-              </View>
-            ) : null}
 
             {/* --- 1. PARENTS DETAILS CARD --- */}
             <View style={styles.card}>
@@ -517,32 +626,36 @@ export default function Profile() {
                   <Text style={styles.itemLabel}>Blood Group</Text>
                   {isEditing ? (
                     <View style={styles.bloodGroupGrid}>
-                      {BLOOD_GROUPS.map((bg) => {
-                        const isSelected = draft.bloodGroup === bg;
-                        return (
-                          <TouchableOpacity
-                            key={bg}
-                            style={[
-                              styles.bloodGroupChip,
-                              isSelected && styles.bloodGroupChipActive,
-                            ]}
-                            onPress={() =>
-                              updateDraft("bloodGroup", isSelected ? "" : bg)
-                            }
-                            activeOpacity={0.75}
-                            disabled={isSaving}
-                          >
-                            <Text
-                              style={[
-                                styles.bloodGroupChipText,
-                                isSelected && styles.bloodGroupChipTextActive,
-                              ]}
-                            >
-                              {bg}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                      {BLOOD_GROUP_ROWS.map((row, rowIndex) => (
+                        <View key={rowIndex} style={styles.bloodGroupRow}>
+                          {row.map((bg) => {
+                            const isSelected = draft.bloodGroup === bg;
+                            return (
+                              <TouchableOpacity
+                                key={bg}
+                                style={[
+                                  styles.bloodGroupChip,
+                                  isSelected && styles.bloodGroupChipActive,
+                                ]}
+                                onPress={() =>
+                                  updateDraft("bloodGroup", isSelected ? "" : bg)
+                                }
+                                activeOpacity={0.75}
+                                disabled={isSaving}
+                              >
+                                <Text
+                                  style={[
+                                    styles.bloodGroupChipText,
+                                    isSelected && styles.bloodGroupChipTextActive,
+                                  ]}
+                                >
+                                  {bg}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      ))}
                     </View>
                   ) : (
                     <Text
@@ -648,7 +761,8 @@ export default function Profile() {
               </View>
 
               <Text style={styles.networkSubtitle}>
-                You have {contacts.length} trusted contact(s) active.
+                You have {contacts.length} trusted{" "}
+                {contacts.length === 1 ? "contact" : "contacts"} active.
               </Text>
 
               <TouchableOpacity
@@ -685,7 +799,6 @@ const createStyles = (colors, isDark) =>
     },
     scrollContent: {
       paddingHorizontal: layout.gutter,
-      paddingBottom: 160,
     },
 
     // Subtle ambient watermark rings
@@ -710,23 +823,139 @@ const createStyles = (colors, isDark) =>
       borderColor: colors.profileDecorBorderBottom,
     },
 
-    // Profile Header
-    header: {
+    // Row 1: Dedicated Top Action Bar
+    topActionBar: {
+      minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      marginBottom: 20,
-      gap: 12,
+      marginBottom: 18,
+      position: "relative",
     },
-    headerLeft: {
+    screenTitle: {
+      ...layout.typography.title,
+      color: colors.profileNameText,
+    },
+    editPill: {
+      height: layout.iconButtonSize,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.editPillBg,
+      borderWidth: colors.editPillBorderWidth,
+      borderColor: colors.editPillBorder,
+      paddingHorizontal: 16,
+      borderRadius: layout.radii.pill,
+      shadowColor: colors.shadowColor,
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: colors.settingsShadowOpacity,
+      shadowRadius: 5,
+      elevation: isDark ? 0 : 2,
+    },
+    editPillText: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.editPillText,
+    },
+    editModeTitleWrap: {
+      position: "absolute",
+      left: 92,
+      right: 92,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    editModeTitle: {
+      fontSize: 17,
+      fontWeight: "700",
+      color: colors.profileNameText,
+    },
+    cancelAction: {
+      minHeight: 38,
+      paddingHorizontal: 14,
+      borderRadius: layout.radii.pill,
+      backgroundColor: colors.headerCancelBg,
+      borderWidth: colors.headerCancelBorderWidth,
+      borderColor: colors.headerCancelBorder,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    cancelActionText: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.headerCancelText,
+    },
+    saveAction: {
+      minHeight: 38,
+      paddingHorizontal: 16,
+      minWidth: 72,
+      borderRadius: layout.radii.pill,
+      backgroundColor: colors.headerSaveBg,
+      borderWidth: colors.headerSaveBorderWidth,
+      borderColor: colors.headerSaveBorder,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    saveActionText: {
+      fontSize: 14,
+      fontWeight: "700",
+      color: colors.headerSaveText,
+    },
+    btnDisabled: {
+      opacity: 0.65,
+    },
+
+    // Row 2: Identity Block (View Mode)
+    identityViewRow: {
       flexDirection: "row",
       alignItems: "center",
+      marginBottom: 20,
+    },
+    avatarContainerView: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: colors.avatarBg,
+      borderWidth: isDark ? 1 : 2,
+      borderColor: colors.avatarBorder,
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
+    },
+    avatarImageView: {
+      width: "100%",
+      height: "100%",
+    },
+    avatarPlaceholderView: {
+      width: "100%",
+      height: "100%",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.avatarBg,
+    },
+    identityTextContainer: {
+      marginLeft: 14,
       flex: 1,
     },
-    avatarContainer: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
+    userName: {
+      fontSize: 20,
+      fontWeight: "700",
+      color: colors.profileNameText,
+    },
+    userSubtitle: {
+      ...layout.typography.subtitle,
+      color: colors.profileSubtitleText,
+      marginTop: 2,
+    },
+
+    // Row 2: Identity Block (Edit Mode)
+    identityEditBlock: {
+      alignItems: "center",
+      marginTop: 4,
+      marginBottom: 20,
+    },
+    avatarContainerEdit: {
+      width: 80,
+      height: 80,
+      borderRadius: 40,
       backgroundColor: colors.avatarBg,
       borderWidth: isDark ? 1 : 2,
       borderColor: colors.avatarBorder,
@@ -735,15 +964,15 @@ const createStyles = (colors, isDark) =>
       position: "relative",
       overflow: "visible",
     },
-    avatarImage: {
+    avatarImageEdit: {
       width: "100%",
       height: "100%",
-      borderRadius: 28,
+      borderRadius: 40,
     },
-    avatarPlaceholder: {
+    avatarPlaceholderEdit: {
       width: "100%",
       height: "100%",
-      borderRadius: 28,
+      borderRadius: 40,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.avatarBg,
@@ -752,106 +981,32 @@ const createStyles = (colors, isDark) =>
       position: "absolute",
       bottom: -2,
       right: -2,
-      width: 22,
-      height: 22,
-      borderRadius: 11,
+      width: 26,
+      height: 26,
+      borderRadius: 13,
       backgroundColor: colors.cameraBadgeBg,
       alignItems: "center",
       justifyContent: "center",
       borderWidth: 2,
       borderColor: colors.cameraBadgeBorder,
     },
-    headerTextContainer: {
-      marginLeft: 14,
-      flex: 1,
-    },
-    userName: {
-      ...layout.typography.title,
-      color: colors.profileNameText,
-    },
-    nameInput: {
-      height: 40,
-      borderRadius: layout.radii.control,
-      borderWidth: 1,
-      borderColor: colors.modalInputBorder,
-      backgroundColor: colors.modalInputBg,
-      color: colors.itemValue,
-      fontSize: 16,
-      fontWeight: "600",
-      paddingHorizontal: 12,
-      marginBottom: 2,
-    },
-    userSubtitle: {
-      ...layout.typography.subtitle,
-      color: colors.profileSubtitleText,
-      marginTop: 2,
-    },
-
-    // Header-level Edit / Cancel + Save controls
-    editPill: {
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.editPillBg,
-      borderWidth: colors.editPillBorderWidth,
-      borderColor: colors.editPillBorder,
-      paddingHorizontal: 15,
-      paddingVertical: 7,
-      borderRadius: layout.radii.pill,
-    },
-    editPillText: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colors.editPillText,
-    },
-    headerActions: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-    },
-    cancelAction: {
-      paddingHorizontal: 8,
-      paddingVertical: 7,
-    },
-    cancelActionText: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colors.profileSubtitleText,
-    },
-    saveAction: {
-      backgroundColor: colors.surfaceElevated,
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: layout.radii.pill,
-      paddingHorizontal: 14,
-      paddingVertical: 7,
-      minWidth: 62,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    saveActionText: {
-      fontSize: 13,
-      fontWeight: "700",
-      color: colors.textPrimary,
-    },
-    btnDisabled: {
-      opacity: 0.65,
-    },
-
-    photoActionsRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 16,
-      marginTop: -10,
-      marginBottom: 14,
-      paddingLeft: 70,
+    changePhotoBtn: {
+      marginTop: 10,
+      paddingVertical: 4,
+      paddingHorizontal: 10,
     },
     changePhotoText: {
-      fontSize: 13,
+      fontSize: 13.5,
       fontWeight: "600",
       color: colors.profileNameText,
     },
+    removePhotoBtn: {
+      marginTop: 2,
+      paddingVertical: 2,
+      paddingHorizontal: 10,
+    },
     removePhotoText: {
-      fontSize: 13,
+      fontSize: 12.5,
       fontWeight: "500",
       color: colors.profileSubtitleText,
     },
@@ -984,22 +1139,24 @@ const createStyles = (colors, isDark) =>
       borderColor: colors.errorBannerText,
     },
 
-    // Blood Group Chips (shown while editing)
+    // Blood Group Chips (4 x 2 balanced grid shown while editing)
     bloodGroupGrid: {
-      flexDirection: "row",
-      flexWrap: "wrap",
       gap: 8,
       marginTop: 8,
     },
+    bloodGroupRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
     bloodGroupChip: {
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      flex: 1,
+      paddingVertical: 10,
       borderRadius: layout.radii.control,
       backgroundColor: colors.chipBg,
       borderWidth: 1,
       borderColor: colors.chipBorder,
-      minWidth: 46,
       alignItems: "center",
+      justifyContent: "center",
     },
     bloodGroupChipActive: {
       backgroundColor: colors.chipActiveBg,

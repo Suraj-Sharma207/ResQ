@@ -46,7 +46,7 @@ const getTabMeta = (routeName) => {
   return { iconName: "ellipse-outline", labelText: routeName };
 };
 
-function TabItem({
+const TabItem = React.memo(function TabItem({
   route,
   isFocused,
   descriptors,
@@ -126,7 +126,7 @@ function TabItem({
       </Animated.View>
     </Pressable>
   );
-}
+});
 
 export default function AnimatedTabBar({ state, descriptors, navigation }) {
   const insets = useSafeAreaInsets();
@@ -211,6 +211,18 @@ export default function AnimatedTabBar({ state, descriptors, navigation }) {
     return null;
   }
 
+  const useBlur = Platform.OS === "ios" && colors.tabBarBlurIntensity > 0;
+  const CapsuleContainer = useBlur ? BlurView : View;
+  const capsuleProps = useBlur
+    ? {
+        intensity: colors.tabBarBlurIntensity,
+        tint: colors.tabBarBlurTint,
+        style: styles.capsule,
+      }
+    : {
+        style: styles.capsule,
+      };
+
   return (
     <View
       style={[
@@ -219,11 +231,7 @@ export default function AnimatedTabBar({ state, descriptors, navigation }) {
       ]}
       pointerEvents="box-none"
     >
-      <BlurView
-        intensity={colors.tabBarBlurIntensity}
-        tint={colors.tabBarBlurTint}
-        style={styles.capsule}
-      >
+      <CapsuleContainer {...capsuleProps}>
         <View style={styles.track} onLayout={handleTrackLayout}>
           {tabWidth > 0 && (
             <Animated.View
@@ -251,7 +259,7 @@ export default function AnimatedTabBar({ state, descriptors, navigation }) {
             />
           ))}
         </View>
-      </BlurView>
+      </CapsuleContainer>
     </View>
   );
 }

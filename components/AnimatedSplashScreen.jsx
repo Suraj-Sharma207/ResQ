@@ -31,8 +31,8 @@ const PIN_TARGET_TOP = (1222 - 54) * SCALE;
 const PIN_START_TX = LOGO_SIZE / 2 - (PIN_TARGET_LEFT + PIN_W / 2);
 const PIN_START_TY = LOGO_SIZE / 2 - (PIN_TARGET_TOP + PIN_H / 2);
 
-const BG_COLOR = "#0C0C0B";
-const SCRIM_COLOR = "rgba(12, 12, 11, 0.58)";
+const BG_COLOR = "#000000";
+const SCRIM_COLOR = "rgba(0, 0, 0, 0.72)";
 
 const EARTH_BG = require("../assets/images/splash-earth-bg.png");
 const LOGO_MARK = require("../assets/images/resq-logo-mark.png");

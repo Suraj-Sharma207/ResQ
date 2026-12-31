@@ -32,6 +32,7 @@ export default function MyCircle() {
   const [contacts, setContacts] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [focusedField, setFocusedField] = useState(null);
 
   // Load contacts when the screen opens
   useEffect(() => {
@@ -136,7 +137,12 @@ export default function MyCircle() {
           {/* Form section */}
           <View style={styles.formContainer}>
             {/* Name Input with icon and divider */}
-            <View style={styles.inputRow}>
+            <View
+              style={[
+                styles.inputRow,
+                focusedField === "name" && styles.inputRowFocused,
+              ]}
+            >
               <View style={styles.iconContainer}>
                 <Ionicons name="person-outline" size={20} color={colors.contactsInputIcon} />
               </View>
@@ -149,6 +155,8 @@ export default function MyCircle() {
                   setName(text);
                   if (errorMessage) setErrorMessage("");
                 }}
+                onFocus={() => setFocusedField("name")}
+                onBlur={() => setFocusedField(null)}
                 maxLength={MAX_NAME_LENGTH}
                 style={styles.textInput}
                 editable={!isProcessing}
@@ -157,7 +165,12 @@ export default function MyCircle() {
             </View>
 
             {/* Phone Input with icon and divider */}
-            <View style={styles.inputRow}>
+            <View
+              style={[
+                styles.inputRow,
+                focusedField === "phone" && styles.inputRowFocused,
+              ]}
+            >
               <View style={styles.iconContainer}>
                 <Ionicons name="call-outline" size={20} color={colors.contactsInputIcon} />
               </View>
@@ -170,8 +183,10 @@ export default function MyCircle() {
                   setPhone(text.replace(/\D/g, "").slice(0, PHONE_DIGIT_COUNT));
                   if (errorMessage) setErrorMessage("");
                 }}
+                onFocus={() => setFocusedField("phone")}
+                onBlur={() => setFocusedField(null)}
                 maxLength={PHONE_DIGIT_COUNT}
-                style={styles.textInput}
+                style={[styles.textInput, styles.tabularText]}
                 keyboardType="number-pad"
                 editable={!isProcessing}
               />
@@ -207,7 +222,10 @@ export default function MyCircle() {
                 data={contacts}
                 keyExtractor={(item) => item.id}
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.listContent}
+                contentContainerStyle={[
+                  styles.listContent,
+                  { paddingBottom: 120 + insets.bottom },
+                ]}
                 renderItem={({ item }) => (
                   <View style={styles.contactCard}>
                     <View style={styles.avatarMini}>
@@ -217,7 +235,9 @@ export default function MyCircle() {
                       <Text style={styles.contactName} numberOfLines={1}>
                         {item.name}
                       </Text>
-                      <Text style={styles.contactPhone}>{item.phone}</Text>
+                      <Text style={[styles.contactPhone, styles.tabularText]}>
+                        {item.phone}
+                      </Text>
                     </View>
 
                     <TouchableOpacity
@@ -302,20 +322,33 @@ const createStyles = (colors, isDark) =>
       color: colors.contactsSubtitle,
     },
 
-    // Form styles
+    // Form card (shared dynamic layout across Light and Dark Mode)
     formContainer: {
+      backgroundColor: colors.cardBg,
+      borderRadius: layout.radii.card,
+      borderWidth: colors.cardBorderWidth,
+      borderColor: colors.cardBorder,
+      padding: 16,
       marginBottom: 20,
+      shadowColor: colors.shadowColor,
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0 : colors.cardShadowOpacity,
+      shadowRadius: 8,
+      elevation: isDark ? 0 : 2,
     },
     inputRow: {
       flexDirection: "row",
       alignItems: "center",
       height: layout.controlHeight,
       backgroundColor: colors.contactsInputBg,
-      borderWidth: isDark ? 1 : 1.5,
+      borderWidth: 1,
       borderColor: colors.contactsInputBorder,
       borderRadius: layout.radii.control,
       paddingHorizontal: 14,
       marginBottom: 14,
+    },
+    inputRowFocused: {
+      borderColor: colors.borderStrong,
     },
     iconContainer: {
       width: 26,
@@ -334,6 +367,9 @@ const createStyles = (colors, isDark) =>
       color: colors.contactsInputText,
       fontSize: 15,
       paddingVertical: 0,
+    },
+    tabularText: {
+      fontVariant: ["tabular-nums"],
     },
 
     errorBanner: {
@@ -391,7 +427,7 @@ const createStyles = (colors, isDark) =>
       letterSpacing: 0.2,
     },
     listContent: {
-      paddingBottom: 110, // Prevents bottom floating tab bar from obscuring items
+      paddingTop: 2,
     },
     contactCard: {
       flexDirection: "row",
@@ -403,11 +439,16 @@ const createStyles = (colors, isDark) =>
       paddingVertical: 12,
       paddingHorizontal: 14,
       marginBottom: 10,
+      shadowColor: colors.shadowColor,
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0 : colors.cardShadowOpacity,
+      shadowRadius: 8,
+      elevation: isDark ? 0 : 2,
     },
     avatarMini: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
       backgroundColor: colors.contactAvatarBg,
       alignItems: "center",
       justifyContent: "center",
@@ -427,8 +468,11 @@ const createStyles = (colors, isDark) =>
       marginTop: 2,
     },
     deleteBtn: {
-      padding: 6,
-      borderRadius: 8,
+      width: 34,
+      height: 34,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 10,
       backgroundColor: colors.contactDeleteBg,
     },
   });

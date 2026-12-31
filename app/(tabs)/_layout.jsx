@@ -1,5 +1,5 @@
 import { Tabs } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, Easing, View, useWindowDimensions } from "react-native";
 import AnimatedTabBar from "../../components/AnimatedTabBar";
 import { useAppTheme } from "../../constants/theme";
@@ -28,6 +28,11 @@ export default function TabsLayout() {
     };
   }, []);
 
+  const renderTabBar = useCallback(
+    (props) => <AnimatedTabBar {...props} />,
+    []
+  );
+
   const screenOptions = useMemo(
     () => ({
       headerShown: false,
@@ -52,7 +57,7 @@ export default function TabsLayout() {
         : {
           animation: "timing",
           config: {
-            duration: 280,
+            duration: 220,
             easing: Easing.out(Easing.cubic),
           },
         },
@@ -91,7 +96,7 @@ export default function TabsLayout() {
       <Tabs
         detachInactiveScreens={false}
         screenOptions={screenOptions}
-        tabBar={(props) => <AnimatedTabBar {...props} />}
+        tabBar={renderTabBar}
       >
         <Tabs.Screen name="home" options={{ title: "Home" }} />
         <Tabs.Screen name="myCircle" options={{ title: "Contacts" }} />

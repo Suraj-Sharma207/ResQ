@@ -58,10 +58,10 @@
           "image": "./assets/images/resq-logo-mark.png",
           "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#0C0C0B",
+          "backgroundColor": "#000000",
           "dark": {
             "image": "./assets/images/resq-logo-mark.png",
-            "backgroundColor": "#0C0C0B"
+            "backgroundColor": "#000000"
           }
         }
       ],
