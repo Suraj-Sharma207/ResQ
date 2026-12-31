@@ -291,8 +291,13 @@ export default function Profile() {
   const pickPhoto = async () => {
     if (!isEditing || isSaving) return;
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
+      const currentPermission = await ImagePicker.getMediaLibraryPermissionsAsync();
+      let granted = currentPermission.granted;
+      if (!granted) {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        granted = permission.granted;
+      }
+      if (!granted) {
         Alert.alert(
           "Permission Required",
           "Please allow access to photos to update your profile picture."

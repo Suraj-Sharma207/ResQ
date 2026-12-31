@@ -70,10 +70,6 @@ export const lightTheme = {
   sosInnerOnBorder: "transparent",
   sosInnerOnBorderWidth: 0,
   sosButtonText: "#F5F3EE",
-  testBtnBg: "#a74235",
-  testBtnBorder: "transparent",
-  testBtnBorderWidth: 0,
-  testBtnText: "#F5F3EE",
 
   // Profile screen
   profileGradient: ["#ff8c5a", "#ff6b3d"],
@@ -254,10 +250,6 @@ export const darkTheme = {
   sosInnerOnBorder: "#333333",
   sosInnerOnBorderWidth: 1,
   sosButtonText: "#DCDCE0",
-  testBtnBg: "#0E0E0E",
-  testBtnBorder: "#D93829",
-  testBtnBorderWidth: 1,
-  testBtnText: "#DCDCE0",
 
   // Profile screen
   profileGradient: ["#000000", "#000000"],

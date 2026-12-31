@@ -13,7 +13,6 @@ import Animated, {
   useSharedValue,
   withDelay,
   withSequence,
-  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -38,11 +37,7 @@ const EARTH_BG = require("../assets/images/splash-earth-bg.png");
 const LOGO_MARK = require("../assets/images/resq-logo-mark.png");
 const PIN_MARK = require("../assets/images/resq-pin.png.png");
 
-const GLIDE_SPRING = {
-  damping: 20,
-  stiffness: 220,
-  mass: 0.85,
-};
+const GLIDE_DURATION_MS = 750;
 
 export default function AnimatedSplashScreen({ onFinish }) {
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -52,12 +47,12 @@ export default function AnimatedSplashScreen({ onFinish }) {
 
   const containerOpacity = useSharedValue(1);
   const pinOpacity = useSharedValue(0);
-  const pinScale = useSharedValue(1.55);
+  const pinScale = useSharedValue(2.15);
   const pinTX = useSharedValue(PIN_START_TX);
   const pinTY = useSharedValue(PIN_START_TY);
 
   const logoOpacity = useSharedValue(0);
-  const logoScale = useSharedValue(0.92);
+  const logoScale = useSharedValue(0.94);
 
   const hideNativeSplash = useCallback(() => {
     if (didHideNativeRef.current) return;
@@ -119,48 +114,52 @@ export default function AnimatedSplashScreen({ onFinish }) {
       return () => clearTimeout(timer);
     }
 
-    // 1. Pin pops cleanly at center over dark Earth, then fades seamlessly once full logo locks
+    // 1. Big pin appears at center over dark Earth and holds briefly (~0 -> 750ms)
     pinOpacity.value = withSequence(
       withTiming(1, {
-        duration: 200,
+        duration: 280,
         easing: Easing.out(Easing.cubic),
       }),
-      withDelay(560, withTiming(0, { duration: 120 }))
+      withDelay(1370, withTiming(0, { duration: 170 }))
     );
-    pinScale.value = withTiming(1.38, {
-      duration: 240,
+    pinScale.value = withTiming(1.85, {
+      duration: 320,
       easing: Easing.out(Easing.cubic),
     });
 
-    // 2. Pin glides to its exact position in the full logo
+    // 2. Pin glides slowly and smoothly into its exact spot in the full logo (750 -> 1500ms)
     const glideTimer = setTimeout(() => {
-      pinTX.value = withSpring(0, GLIDE_SPRING);
-      pinTY.value = withSpring(0, GLIDE_SPRING);
-      pinScale.value = withSpring(1, GLIDE_SPRING);
-    }, 300);
+      const glideConfig = {
+        duration: GLIDE_DURATION_MS,
+        easing: Easing.inOut(Easing.cubic),
+      };
+      pinTX.value = withTiming(0, glideConfig);
+      pinTY.value = withTiming(0, glideConfig);
+      pinScale.value = withTiming(1, glideConfig);
+    }, 750);
 
-    // 3. Full logo appears seamlessly around the locked pin
+    // 3. Full logo fades in around the settling pin and holds briefly (1320 -> 2050ms)
     logoOpacity.value = withDelay(
-      520,
+      1320,
       withTiming(1, {
-        duration: 280,
+        duration: 430,
         easing: Easing.out(Easing.cubic),
       })
     );
     logoScale.value = withDelay(
-      520,
+      1320,
       withTiming(1, {
-        duration: 300,
+        duration: 450,
         easing: Easing.out(Easing.cubic),
       })
     );
 
-    // 4. Clean fade out into Home
+    // 4. Clean fade out into Home (2050 -> 2500ms)
     const exitTimer = setTimeout(() => {
       containerOpacity.value = withTiming(
         0,
         {
-          duration: 380,
+          duration: 450,
           easing: Easing.out(Easing.cubic),
         },
         (done) => {
@@ -169,7 +168,7 @@ export default function AnimatedSplashScreen({ onFinish }) {
           }
         }
       );
-    }, 1050);
+    }, 2050);
 
     return () => {
       clearTimeout(glideTimer);

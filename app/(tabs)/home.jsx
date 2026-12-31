@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Location from "expo-location";
 import { useFocusEffect, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -8,9 +7,6 @@ import {
   Animated,
   Easing,
   Linking,
-  NativeModules,
-  PermissionsAndroid,
-  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -18,6 +14,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import PermissionsModal from "../../components/PermissionsModal";
 import UserGuideModal from "../../components/UserGuideModal";
 import { layout, useAppTheme } from "../../constants/theme";
 import useLocation from "../../hooks/useLocation";
@@ -27,6 +24,7 @@ import {
   startSOSBackgroundMode,
   stopSOSBackgroundMode
 } from "../../services/backgroundService";
+import { checkAllSOSPermissions } from "../../services/permissionService";
 import { getLocalContacts } from "../../services/storageService";
 
 
@@ -45,7 +43,10 @@ export default function Home() {
   const pathname = usePathname();
   const [contacts, setContacts] = useState([]);
   const [guideVisible, setGuideVisible] = useState(false);
+  const [permModalVisible, setPermModalVisible] = useState(false);
+  const [permStatus, setPermStatus] = useState(null);
   const isTogglingRef = useRef(false);
+  const skippedOptionalPermsRef = useRef(false);
   const pathnameRef = useRef(pathname);
   const contactsRef = useRef(contacts);
 
@@ -151,97 +152,13 @@ export default function Home() {
   );
 
 
-  const requestSMSPermission = async () => {
-    if (Platform.OS !== 'android') return true;
-
+  const activateSOSMonitoring = async () => {
     try {
-      const granted = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.SEND_SMS,
-        {
-          title: "SMS Permission",
-          message: "This app needs permission to send automatic background SMS during emergencies.",
-          buttonPositive: "Allow",
-        }
-      );
-      return granted === PermissionsAndroid.RESULTS.GRANTED;
+      await startSOSBackgroundMode();
     } catch (err) {
-      console.warn(err);
-      return false;
+      console.warn("Error starting SOS background mode:", err);
     }
-  };
-
-  const requestNotificationPermission = async () => {
-    if (Platform.OS !== "android" || Platform.Version < 33) return true;
-    const postNotifications = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-    if (!postNotifications) return true;
-
-    try {
-      const result = await PermissionsAndroid.request(postNotifications, {
-        title: "Notification Permission",
-        message: "Allow notifications so ResQ can show SOS monitoring status and emergency alerts.",
-        buttonPositive: "Allow",
-      });
-      return result === PermissionsAndroid.RESULTS.GRANTED;
-    } catch (err) {
-      console.warn("Notification permission request failed:", err);
-      return false;
-    }
-  };
-
-  const checkFullScreenIntentPermission = async () => {
-    if (Platform.OS !== "android" || Platform.Version < 34) return true;
-    const canUse = NativeModules.CrashSensor?.canUseFullScreenIntent;
-    if (typeof canUse !== "function") return true;
-
-    try {
-      return Boolean(await canUse());
-    } catch (err) {
-      console.warn("Full-screen intent permission check failed:", err);
-      return false;
-    }
-  };
-
-  const checkOverlayPermission = async () => {
-    if (Platform.OS !== "android" || Platform.Version < 23) return true;
-    const canDraw = NativeModules.CrashSensor?.canDrawOverlays;
-    if (typeof canDraw !== "function") return true;
-
-    try {
-      return Boolean(await canDraw());
-    } catch (err) {
-      console.warn("Overlay permission check failed:", err);
-      return false;
-    }
-  };
-
-  const openLockScreenAlertSettings = (
-    needsFullScreenIntent,
-    needsNotifications,
-    needsOverlay
-  ) => {
-    try {
-      if (
-        needsOverlay &&
-        !needsNotifications &&
-        !needsFullScreenIntent &&
-        typeof NativeModules.CrashSensor?.openOverlaySettings === "function"
-      ) {
-        NativeModules.CrashSensor.openOverlaySettings();
-        return;
-      }
-      if (
-        needsFullScreenIntent &&
-        !needsNotifications &&
-        typeof NativeModules.CrashSensor?.openFullScreenIntentSettings === "function"
-      ) {
-        NativeModules.CrashSensor.openFullScreenIntentSettings();
-        return;
-      }
-      Linking.openSettings();
-    } catch (err) {
-      console.warn("Failed to open settings:", err);
-      Linking.openSettings();
-    }
+    setIsOn(true);
   };
 
   const toggleSOS = async () => {
@@ -261,69 +178,29 @@ export default function Home() {
 
       if (!checkContacts()) return;
 
-      const smsGranted = await requestSMSPermission();
-      if (!smsGranted) {
-        Alert.alert(
-          "Permission Denied",
-          "Automatic SOS requires SMS permissions. Please enable them in settings."
-        );
+      const perms = await checkAllSOSPermissions();
+      if (!perms.requiredGranted || (!perms.allGranted && !skippedOptionalPermsRef.current)) {
+        setPermStatus(perms);
+        setPermModalVisible(true);
         return;
       }
 
-      let locationGranted = false;
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        locationGranted = status === "granted";
-      } catch (err) {
-        console.warn("Error requesting location permission:", err);
-      }
+      await activateSOSMonitoring();
+    } finally {
+      isTogglingRef.current = false;
+    }
+  };
 
-      if (!locationGranted) {
-        Alert.alert(
-          "Location Permission Required",
-          "Automatic SOS requires location permission to monitor for crashes. Please enable location access in settings."
-        );
-        return;
-      }
+  const handlePermissionsContinue = async (latestPerms) => {
+    setPermModalVisible(false);
+    setPermStatus(latestPerms);
+    if (!latestPerms?.requiredGranted) return;
 
-      // Non-blocking alert pop-up permission checks for Android
-      const notificationsGranted = await requestNotificationPermission();
-      const fullScreenIntentAllowed = await checkFullScreenIntentPermission();
-      const overlayAllowed = await checkOverlayPermission();
-
-      if (!notificationsGranted || !fullScreenIntentAllowed || !overlayAllowed) {
-        const missingParts = [];
-        if (!notificationsGranted) missingParts.push("Notifications");
-        if (!fullScreenIntentAllowed) missingParts.push("Full-screen alerts");
-        if (!overlayAllowed) missingParts.push("Display over other apps");
-
-        Alert.alert(
-          "Alert Pop-Up Permissions Limited",
-          `SOS is enabled, but ${missingParts.join(", ")} ${missingParts.length === 1 ? "is" : "are"
-          } disabled. Enable ${missingParts.length === 1 ? "it" : "them"
-          } in Settings so the crash countdown can pop up immediately when locked or using another app.`,
-          [
-            { text: "Continue", style: "cancel" },
-            {
-              text: "Open Settings",
-              onPress: () =>
-                openLockScreenAlertSettings(
-                  !fullScreenIntentAllowed,
-                  !notificationsGranted,
-                  !overlayAllowed
-                ),
-            },
-          ]
-        );
-      }
-
-      try {
-        await startSOSBackgroundMode();
-      } catch (err) {
-        console.warn("Error starting SOS background mode:", err);
-      }
-
-      setIsOn(true);
+    skippedOptionalPermsRef.current = !latestPerms.allGranted;
+    if (isTogglingRef.current) return;
+    isTogglingRef.current = true;
+    try {
+      await activateSOSMonitoring();
     } finally {
       isTogglingRef.current = false;
     }
@@ -488,12 +365,13 @@ export default function Home() {
         </View>
       </View>
 
-      <TouchableOpacity
-        style={styles.testButton}
-        onPress={() => router.push("/alert")}
-      >
-        <Text style={styles.testText}>Test Alert</Text>
-      </TouchableOpacity>
+      {/* Structured SOS Permissions Checklist */}
+      <PermissionsModal
+        visible={permModalVisible}
+        initialStatus={permStatus}
+        onClose={() => setPermModalVisible(false)}
+        onContinue={handlePermissionsContinue}
+      />
 
       {/* User Manual & Safety Guide Pop-up */}
       <UserGuideModal
@@ -676,22 +554,5 @@ const createStyles = (colors) =>
       fontSize: 32,
       fontWeight: "bold",
       color: colors.sosButtonText,
-    },
-
-    testButton: {
-      position: "absolute",
-      bottom: 150,
-      backgroundColor: colors.testBtnBg,
-      borderWidth: colors.testBtnBorderWidth,
-      borderColor: colors.testBtnBorder,
-      paddingVertical: 12,
-      paddingHorizontal: 22,
-      borderRadius: layout.radii.control,
-      alignSelf: "center",
-    },
-
-    testText: {
-      color: colors.testBtnText,
-      fontWeight: "bold",
     },
   });

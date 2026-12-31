@@ -86,14 +86,18 @@ TaskManager.defineTask(SOS_TASK_NAME, async ({ data, error }) => {
 // Used to prevent Home.jsx from crashing
 export const setupBackgroundService = () => {};
 
-// 2. Start the tracking
+// 2. Start the tracking (checks permissions only — requesting is handled by permissionService / PermissionsModal)
 export const startSOSBackgroundMode = async () => {
   try {
-    const { status: fgStatus } = await Location.requestForegroundPermissionsAsync();
-    if (fgStatus !== 'granted') return;
+    const { status: fgStatus } = await Location.getForegroundPermissionsAsync();
+    if (fgStatus !== 'granted') {
+      return { started: false, reason: 'foreground_denied' };
+    }
 
-    const { status: bgStatus } = await Location.requestBackgroundPermissionsAsync();
-    if (bgStatus !== 'granted') return;
+    const { status: bgStatus } = await Location.getBackgroundPermissionsAsync();
+    if (bgStatus !== 'granted') {
+      return { started: false, reason: 'background_denied' };
+    }
 
     // Reset memory when starting
     prevSpeed = 0;
@@ -113,8 +117,10 @@ export const startSOSBackgroundMode = async () => {
     });
     
     console.log("Background Service Started!");
+    return { started: true };
   } catch (err) {
     console.log("Error starting background service:", err);
+    return { started: false, reason: 'error' };
   }
 };
 
