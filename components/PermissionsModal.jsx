@@ -1,15 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { layout, useAppTheme } from "../constants/theme";
 import {
   SOS_PERMISSION_ITEMS,
@@ -21,11 +21,56 @@ import {
   requestSMSPermission,
 } from "../services/permissionService";
 
+const TOGGLE_TRAVEL = 18;
+
+function MonoToggle({ value, busy, colors, styles }) {
+  const slideAnim = useRef(new Animated.Value(value ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(slideAnim, {
+      toValue: value ? 1 : 0,
+      duration: 160,
+      useNativeDriver: true,
+    }).start();
+  }, [slideAnim, value]);
+
+  const translateX = slideAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, TOGGLE_TRAVEL],
+  });
+
+  if (busy) {
+    return (
+      <View style={styles.toggleBusy}>
+        <ActivityIndicator size="small" color={colors.textPrimary} />
+      </View>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.toggleTrack,
+        value ? styles.toggleTrackOn : styles.toggleTrackOff,
+      ]}
+    >
+      <Animated.View
+        style={[
+          styles.toggleThumb,
+          value ? styles.toggleThumbOn : styles.toggleThumbOff,
+          { transform: [{ translateX }] },
+        ]}
+      />
+    </View>
+  );
+}
+
 export default function PermissionsModal({
   visible,
   initialStatus,
   onClose,
   onContinue,
+  ctaLabel,
 }) {
   const { colors, isDark } = useAppTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
@@ -70,10 +115,12 @@ export default function PermissionsModal({
     return () => sub.remove();
   }, [refreshStatus, visible]);
 
-  const handleItemAction = async (item) => {
+  const handleToggleItem = async (item) => {
     if (busyKey) return;
 
-    if (item.type === "special" || settingsOnlyKeys[item.key]) {
+    const granted = Boolean(status[item.key]);
+    // Apps cannot revoke OS permissions programmatically, so tapping an ON toggle opens Settings
+    if (granted || item.type === "special" || settingsOnlyKeys[item.key]) {
       openPermissionSettings(item.key);
       return;
     }
@@ -124,6 +171,10 @@ export default function PermissionsModal({
 
   const handleContinue = async () => {
     if (busyKey) return;
+    if (ctaLabel) {
+      onContinue(status);
+      return;
+    }
     const latest = await refreshStatus();
     if (!latest.requiredGranted) return;
     onContinue(latest);
@@ -131,55 +182,44 @@ export default function PermissionsModal({
 
   const requiredItems = SOS_PERMISSION_ITEMS.filter((item) => item.required);
   const optionalItems = SOS_PERMISSION_ITEMS.filter((item) => !item.required);
+  const canSubmit = Boolean(ctaLabel) || status.requiredGranted;
 
-  const renderPermissionRow = (item) => {
-    const granted = Boolean(status[item.key]);
-    const isBusy = busyKey === item.key;
-    const needsSettings = item.type === "special" || Boolean(settingsOnlyKeys[item.key]);
+  const renderGroup = (items) => (
+    <View style={styles.group}>
+      {items.map((item, index) => {
+        const granted = Boolean(status[item.key]);
+        const isBusy = busyKey === item.key;
 
-    return (
-      <View key={item.key} style={styles.row}>
-        <View
-          style={[
-            styles.iconCircle,
-            granted && styles.iconCircleGranted,
-          ]}
-        >
-          <Ionicons
-            name={granted ? "checkmark" : item.icon}
-            size={18}
-            color={granted ? colors.armed : colors.textMuted}
-          />
-        </View>
-
-        <View style={styles.rowBody}>
-          <Text style={styles.rowTitle}>{item.title}</Text>
-          <Text style={styles.rowDesc}>{item.description}</Text>
-        </View>
-
-        {granted ? (
-          <View style={styles.grantedPill}>
-            <Text style={styles.grantedText}>Allowed</Text>
+        return (
+          <View key={item.key}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.row,
+                pressed && styles.rowPressed,
+              ]}
+              onPress={() => handleToggleItem(item)}
+              disabled={Boolean(busyKey)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: granted }}
+              accessibilityLabel={item.title}
+            >
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>{item.title}</Text>
+                <Text style={styles.rowDesc}>{item.description}</Text>
+              </View>
+              <MonoToggle
+                value={granted}
+                busy={isBusy}
+                colors={colors}
+                styles={styles}
+              />
+            </Pressable>
+            {index < items.length - 1 && <View style={styles.divider} />}
           </View>
-        ) : (
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => handleItemAction(item)}
-            disabled={Boolean(busyKey)}
-            activeOpacity={0.8}
-          >
-            {isBusy ? (
-              <ActivityIndicator size="small" color={colors.textPrimary} />
-            ) : (
-              <Text style={styles.actionBtnText}>
-                {needsSettings ? "Settings" : "Allow"}
-              </Text>
-            )}
-          </TouchableOpacity>
-        )}
-      </View>
-    );
-  };
+        );
+      })}
+    </View>
+  );
 
   return (
     <Modal
@@ -195,19 +235,21 @@ export default function PermissionsModal({
             <View style={styles.headerText}>
               <Text style={styles.title}>SOS Permissions</Text>
               <Text style={styles.subtitle}>
-                Enable access once so ResQ can detect crashes and send alerts reliably.
+                Enable once for crash detection and alerts
               </Text>
             </View>
-            <TouchableOpacity
-              style={styles.closeBtn}
+            <Pressable
+              style={({ pressed }) => [
+                styles.closeBtn,
+                pressed && styles.btnPressed,
+              ]}
+              android_ripple={{ color: colors.borderStrong, borderless: false }}
               onPress={onClose}
-              activeOpacity={0.75}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityLabel="Close permissions checklist"
+              accessibilityLabel="Close permissions"
               accessibilityRole="button"
             >
-              <Ionicons name="close" size={18} color={colors.textMuted} />
-            </TouchableOpacity>
+              <Text style={styles.closeBtnText}>Close</Text>
+            </Pressable>
           </View>
 
           <ScrollView
@@ -215,49 +257,48 @@ export default function PermissionsModal({
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.sectionLabel}>Required for SOS</Text>
-            <View style={styles.group}>
-              {requiredItems.map(renderPermissionRow)}
-            </View>
+            <Text style={styles.sectionLabel}>Required</Text>
+            {renderGroup(requiredItems)}
 
-            <Text style={styles.sectionLabel}>Recommended for lock screen</Text>
-            <View style={styles.group}>
-              {optionalItems.map(renderPermissionRow)}
-            </View>
+            <Text style={styles.sectionLabel}>Lock screen & background</Text>
+            {renderGroup(optionalItems)}
           </ScrollView>
 
           <View style={styles.footer}>
-            {!status.requiredGranted && (
+            {!ctaLabel && !status.requiredGranted && (
               <Text style={styles.footerHint}>
-                Allow SMS Alerts and Location Access to enable SOS.
+                Turn on SMS Alerts and Location Access to start SOS.
               </Text>
             )}
-            <TouchableOpacity
-              style={[
+            <Pressable
+              style={({ pressed }) => [
                 styles.ctaBtn,
-                status.requiredGranted
-                  ? styles.ctaBtnReady
-                  : styles.ctaBtnDisabled,
+                canSubmit ? styles.ctaBtnReady : styles.ctaBtnDisabled,
+                pressed && canSubmit && styles.btnPressed,
               ]}
+              android_ripple={
+                canSubmit
+                  ? { color: colors.borderStrong, borderless: false }
+                  : undefined
+              }
               onPress={handleContinue}
-              disabled={!status.requiredGranted || Boolean(busyKey)}
-              activeOpacity={0.85}
+              disabled={!canSubmit || Boolean(busyKey)}
             >
               <Text
                 style={[
                   styles.ctaText,
-                  status.requiredGranted
-                    ? styles.ctaTextReady
-                    : styles.ctaTextDisabled,
+                  canSubmit ? styles.ctaTextReady : styles.ctaTextDisabled,
                 ]}
               >
-                {status.allGranted
+                {ctaLabel
+                  ? ctaLabel
+                  : status.allGranted
                   ? "Turn On SOS"
                   : status.requiredGranted
                   ? "Turn On SOS Anyway"
                   : "Allow Required Permissions"}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           </View>
         </View>
       </View>
@@ -298,10 +339,10 @@ const createStyles = (colors, isDark) =>
       paddingBottom: 14,
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
+      gap: 12,
     },
     headerText: {
       flex: 1,
-      paddingRight: 10,
     },
     title: {
       fontSize: 18,
@@ -311,16 +352,24 @@ const createStyles = (colors, isDark) =>
     subtitle: {
       fontSize: 13,
       color: colors.textMuted,
-      marginTop: 3,
+      marginTop: 2,
       lineHeight: 18,
     },
     closeBtn: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
+      minHeight: 34,
+      paddingHorizontal: 12,
+      borderRadius: layout.radii.pill,
       backgroundColor: colors.surfacePressed,
+      borderWidth: 1,
+      borderColor: colors.border,
       alignItems: "center",
       justifyContent: "center",
+      overflow: "hidden",
+    },
+    closeBtnText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.textPrimary,
     },
     scroll: {
       flexGrow: 0,
@@ -331,44 +380,35 @@ const createStyles = (colors, isDark) =>
       paddingBottom: 8,
     },
     sectionLabel: {
-      fontSize: 12,
-      fontWeight: "600",
+      fontSize: 11.5,
+      fontWeight: "700",
       color: colors.textMuted,
       marginBottom: 8,
       marginTop: 4,
       textTransform: "uppercase",
-      letterSpacing: 0.4,
+      letterSpacing: 0.5,
     },
     group: {
-      gap: 8,
       marginBottom: 14,
+      backgroundColor: isDark ? colors.modalInputBg : colors.surfacePressed,
+      borderRadius: layout.radii.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: "hidden",
     },
     row: {
       flexDirection: "row",
       alignItems: "center",
-      backgroundColor: colors.surfacePressed,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: layout.radii.control,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
+      justifyContent: "space-between",
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      gap: 12,
     },
-    iconCircle: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      backgroundColor: colors.surfaceElevated,
-      alignItems: "center",
-      justifyContent: "center",
-      marginRight: 10,
-    },
-    iconCircleGranted: {
-      borderWidth: 1,
-      borderColor: colors.armed,
+    rowPressed: {
+      opacity: 0.72,
     },
     rowBody: {
       flex: 1,
-      paddingRight: 8,
     },
     rowTitle: {
       fontSize: 14,
@@ -378,36 +418,46 @@ const createStyles = (colors, isDark) =>
     rowDesc: {
       fontSize: 12,
       color: colors.textMuted,
-      marginTop: 1,
+      marginTop: 2,
       lineHeight: 16,
     },
-    grantedPill: {
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: layout.radii.pill,
-      borderWidth: 1,
-      borderColor: colors.armed,
+    divider: {
+      height: 1,
+      backgroundColor: colors.border,
+      marginLeft: 14,
     },
-    grantedText: {
-      fontSize: 12,
-      fontWeight: "600",
-      color: colors.armed,
-    },
-    actionBtn: {
-      minWidth: 70,
-      height: 34,
-      paddingHorizontal: 12,
-      borderRadius: layout.radii.pill,
-      backgroundColor: colors.surfaceElevated,
+    toggleTrack: {
+      width: 44,
+      height: 26,
+      borderRadius: 13,
+      padding: 3,
+      justifyContent: "center",
       borderWidth: 1,
-      borderColor: colors.borderStrong,
+    },
+    toggleTrackOff: {
+      backgroundColor: isDark ? colors.surfaceElevated : colors.border,
+      borderColor: isDark ? colors.borderStrong : colors.border,
+    },
+    toggleTrackOn: {
+      backgroundColor: colors.textPrimary,
+      borderColor: colors.textPrimary,
+    },
+    toggleThumb: {
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+    },
+    toggleThumbOff: {
+      backgroundColor: isDark ? colors.textMuted : colors.surface,
+    },
+    toggleThumbOn: {
+      backgroundColor: isDark ? colors.surface : colors.surface,
+    },
+    toggleBusy: {
+      width: 44,
+      height: 26,
       alignItems: "center",
       justifyContent: "center",
-    },
-    actionBtnText: {
-      fontSize: 12.5,
-      fontWeight: "700",
-      color: colors.textPrimary,
     },
     footer: {
       paddingHorizontal: 18,
@@ -428,10 +478,11 @@ const createStyles = (colors, isDark) =>
       alignItems: "center",
       justifyContent: "center",
       borderWidth: 1,
+      overflow: "hidden",
     },
     ctaBtnReady: {
       backgroundColor: colors.contactsAddBtnBg,
-      borderColor: colors.contactsAddBtnBorder,
+      borderColor: isDark ? colors.borderStrong : colors.contactsAddBtnBorder,
     },
     ctaBtnDisabled: {
       backgroundColor: colors.surfacePressed,
@@ -446,5 +497,9 @@ const createStyles = (colors, isDark) =>
     },
     ctaTextDisabled: {
       color: colors.textMuted,
+    },
+    btnPressed: {
+      opacity: 0.75,
+      transform: [{ scale: 0.95 }],
     },
   });

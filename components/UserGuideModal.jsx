@@ -1,33 +1,41 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState } from "react";
 import {
   Modal,
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useAppTheme } from '../constants/theme';
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { layout, useAppTheme } from "../constants/theme";
 
-const USER_GUIDE_SEEN_KEY = '@resq_user_guide_seen';
+const USER_GUIDE_SEEN_KEY = "@resq_user_guide_seen";
 
 const STEPS = [
   {
-    number: '01',
-    title: 'Add Emergency Contacts',
-    description: 'Go to My Circle and add trusted family members, friends, or emergency contacts.',
+    number: "01",
+    title: "Add Contacts & Medical ID",
+    description:
+      "Save emergency contacts in the Contacts tab and fill your Safety Profile in Settings.",
   },
   {
-    number: '02',
-    title: 'Enable SOS Before Driving',
-    description: 'Turn on the SOS button on the Home screen. Make sure it turns green before you start driving.',
+    number: "02",
+    title: "Choose SMS Mode",
+    description:
+      "Single SMS sends 1 alert. Live SMS sends periodic location updates and resets to Single when stopped.",
   },
   {
-    number: '03',
-    title: 'Keep Background Monitoring Active',
-    description: 'ResQ can monitor for accidents while you lock your phone or use navigation.',
+    number: "03",
+    title: "Enable SOS",
+    description:
+      "Tap ON on Home and allow SMS, location, and alert permissions once. ResQ monitors while locked.",
+  },
+  {
+    number: "04",
+    title: "If a Crash Is Detected",
+    description:
+      "A 30s alarm starts. Tap Stop Alert if you're safe. Otherwise, SMS alerts send with your location and Emergency Info opens.",
   },
 ];
 
@@ -39,9 +47,9 @@ export default function UserGuideModal({ visible, onClose }) {
   const handleClose = async () => {
     if (dontShowAgain) {
       try {
-        await AsyncStorage.setItem(USER_GUIDE_SEEN_KEY, 'true');
+        await AsyncStorage.setItem(USER_GUIDE_SEEN_KEY, "true");
       } catch (e) {
-        console.error('Error saving user guide preference', e);
+        console.error("Error saving user guide preference", e);
       }
     }
     onClose();
@@ -56,95 +64,96 @@ export default function UserGuideModal({ visible, onClose }) {
       onRequestClose={handleClose}
     >
       <View style={styles.overlay}>
-        <View style={styles.modalCard}>
-          {/* A. Compact Header */}
+        <View style={styles.card}>
+          {/* Header */}
           <View style={styles.header}>
-            <View style={styles.headerTextContainer}>
-              <Text style={styles.headerTitle}>Safety Guide</Text>
-              <Text style={styles.headerSubtitle}>How ResQ protects you on the road</Text>
+            <View style={styles.headerText}>
+              <Text style={styles.title}>How ResQ Works</Text>
             </View>
-            <TouchableOpacity
-              style={styles.closeButton}
+            <Pressable
+              style={({ pressed }) => [
+                styles.closeBtn,
+                pressed && styles.btnPressed,
+              ]}
+              android_ripple={{ color: colors.borderStrong, borderless: false }}
               onPress={handleClose}
-              activeOpacity={0.7}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessibilityLabel="Close Safety Guide"
+              accessibilityLabel="Close guide"
               accessibilityRole="button"
             >
-              <Ionicons name="close" size={18} color={colors.guideCloseIcon} />
-            </TouchableOpacity>
+              <Text style={styles.closeBtnText}>Close</Text>
+            </Pressable>
           </View>
 
-          {/* Scrollable Content */}
+          {/* Steps & Privacy */}
           <ScrollView
-            style={styles.contentScroll}
-            showsVerticalScrollIndicator={false}
+            style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
           >
-            {/* B. Minimal Privacy Banner */}
-            <View style={styles.privacyBanner}>
-              <Ionicons name="lock-closed" size={14} color={colors.guidePrivacyIcon} style={styles.privacyIcon} />
-              <View style={styles.privacyTextContainer}>
-                <Text style={styles.privacyHeading}>Your privacy matters</Text>
-                <Text style={styles.privacyText}>
-                  Your location and contacts stay on your device and are never sold.
+            {STEPS.map((step, index) => (
+              <View key={step.number}>
+                <View style={styles.stepRow}>
+                  <Text style={styles.stepNumber}>{step.number}</Text>
+                  <View style={styles.stepBody}>
+                    <Text style={styles.stepTitle}>{step.title}</Text>
+                    <Text style={styles.stepDesc}>{step.description}</Text>
+                  </View>
+                </View>
+                {index < STEPS.length - 1 && <View style={styles.divider} />}
+              </View>
+            ))}
+
+            <View style={styles.divider} />
+
+            <View style={styles.privacyBlock}>
+              <Text style={styles.privacyTitle}>Privacy</Text>
+              <Text style={styles.stepDesc}>
+                Your contacts, Medical ID, and location stay on your device.
+              </Text>
+            </View>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.prefRow,
+                pressed && styles.prefRowPressed,
+              ]}
+              onPress={() => setDontShowAgain((prev) => !prev)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: dontShowAgain }}
+            >
+              <Text style={styles.prefLabel}>Don&apos;t show on launch</Text>
+              <View
+                style={[
+                  styles.prefPill,
+                  dontShowAgain && styles.prefPillActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.prefPillText,
+                    dontShowAgain && styles.prefPillTextActive,
+                  ]}
+                >
+                  {dontShowAgain ? "On" : "Off"}
                 </Text>
               </View>
-            </View>
-
-            {/* C. Single Continuous Vertical Timeline */}
-            <View style={styles.timelineContainer}>
-              {STEPS.map((step, index) => {
-                const isLast = index === STEPS.length - 1;
-                return (
-                  <View key={step.number} style={styles.timelineRow}>
-                    {/* Connecting line between steps */}
-                    {!isLast && <View style={styles.connectingLine} />}
-
-                    {/* Step Number Badge */}
-                    <View style={styles.numberCircle}>
-                      <Text style={styles.numberText}>{step.number}</Text>
-                    </View>
-
-                    {/* Step Text */}
-                    <View style={[styles.stepContent, isLast && styles.stepContentLast]}>
-                      <Text style={styles.stepTitle}>{step.title}</Text>
-                      <Text style={styles.stepDescription}>{step.description}</Text>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-
-            {/* Subtle "Don't show again" toggle */}
-            <TouchableOpacity
-              style={styles.checkboxRow}
-              onPress={() => setDontShowAgain(!dontShowAgain)}
-              activeOpacity={0.7}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: dontShowAgain }}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Ionicons
-                name={dontShowAgain ? 'checkbox' : 'square-outline'}
-                size={17}
-                color={dontShowAgain ? colors.guideCheckboxActive : colors.guideCheckboxInactive}
-              />
-              <Text style={styles.checkboxLabel}>Don&apos;t show this guide on launch</Text>
-            </TouchableOpacity>
+            </Pressable>
           </ScrollView>
 
-          {/* D. Fixed Bottom Action */}
+          {/* Footer CTA */}
           <View style={styles.footer}>
-            <TouchableOpacity
-              style={styles.ctaButton}
+            <Pressable
+              style={({ pressed }) => [
+                styles.ctaBtn,
+                pressed && styles.btnPressed,
+              ]}
+              android_ripple={{ color: colors.borderStrong, borderless: false }}
               onPress={handleClose}
-              activeOpacity={0.85}
-              accessibilityLabel="Got It, I'm Ready"
+              accessibilityLabel="Got It"
               accessibilityRole="button"
             >
-              <Text style={styles.ctaButtonText}>Got It, I&apos;m Ready</Text>
-            </TouchableOpacity>
+              <Text style={styles.ctaText}>Got It</Text>
+            </Pressable>
           </View>
         </View>
       </View>
@@ -157,185 +166,178 @@ const createStyles = (colors, isDark) =>
     overlay: {
       flex: 1,
       backgroundColor: colors.guideOverlayBg,
-      justifyContent: 'center',
-      alignItems: 'center',
-      paddingHorizontal: 16,
+      justifyContent: "center",
+      alignItems: "center",
+      paddingHorizontal: layout.gutter,
     },
-    modalCard: {
-      width: '100%',
-      maxWidth: 390,
-      maxHeight: '85%',
-      backgroundColor: colors.guideCardBg,
-      borderRadius: 20,
-      borderWidth: colors.guideCardBorderWidth,
-      borderColor: colors.guideCardBorder,
-      overflow: 'hidden',
-      shadowColor: colors.guideCardShadowColor,
+    card: {
+      width: "100%",
+      maxWidth: 400,
+      maxHeight: "86%",
+      backgroundColor: colors.surface,
+      borderRadius: layout.radii.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: "hidden",
+      shadowColor: colors.shadowColor,
       shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: colors.guideCardShadowOpacity,
-      shadowRadius: 20,
-      elevation: isDark ? 0 : 8,
+      shadowOpacity: isDark ? 0 : 0.14,
+      shadowRadius: 18,
+      elevation: isDark ? 0 : 6,
     },
     header: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
-      paddingHorizontal: 20,
-      paddingTop: 18,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 18,
+      paddingTop: 16,
       paddingBottom: 14,
       borderBottomWidth: 1,
-      borderBottomColor: colors.guideHeaderBorder,
+      borderBottomColor: colors.border,
+      gap: 12,
     },
-    headerTextContainer: {
+    headerText: {
       flex: 1,
-      paddingRight: 12,
     },
-    headerTitle: {
+    title: {
       fontSize: 18,
-      fontWeight: '700',
-      color: colors.guideTitle,
-      letterSpacing: -0.3,
+      fontWeight: "700",
+      color: colors.textPrimary,
     },
-    headerSubtitle: {
+    closeBtn: {
+      minHeight: 34,
+      paddingHorizontal: 12,
+      borderRadius: layout.radii.pill,
+      backgroundColor: colors.surfacePressed,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
+    },
+    closeBtnText: {
       fontSize: 13,
-      color: colors.guideSubtitle,
-      marginTop: 2,
-      lineHeight: 18,
+      fontWeight: "600",
+      color: colors.textPrimary,
     },
-    closeButton: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      backgroundColor: colors.guideCloseBg,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    contentScroll: {
+    scroll: {
       flexGrow: 0,
     },
     scrollContent: {
-      paddingHorizontal: 20,
-      paddingTop: 16,
-      paddingBottom: 8,
+      paddingHorizontal: 18,
+      paddingTop: 14,
+      paddingBottom: 10,
     },
-    privacyBanner: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      backgroundColor: colors.guidePrivacyBg,
-      borderWidth: 1,
-      borderColor: colors.guidePrivacyBorder,
-      borderRadius: 10,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
-      marginBottom: 20,
+    stepRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      paddingVertical: 2,
     },
-    privacyIcon: {
-      marginRight: 9,
-      marginTop: 1,
+    stepNumber: {
+      width: 28,
+      fontSize: 12.5,
+      fontWeight: "700",
+      color: colors.textMuted,
+      paddingTop: 2,
+      fontVariant: ["tabular-nums"],
     },
-    privacyTextContainer: {
+    stepBody: {
       flex: 1,
-    },
-    privacyHeading: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.guidePrivacyHeading,
-      marginBottom: 2,
-      letterSpacing: -0.1,
-    },
-    privacyText: {
-      fontSize: 12,
-      color: colors.guidePrivacyText,
-      lineHeight: 16,
-    },
-    timelineContainer: {
-      marginBottom: 6,
-    },
-    timelineRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      position: 'relative',
-    },
-    connectingLine: {
-      position: 'absolute',
-      left: 13,
-      top: 26,
-      bottom: 0,
-      width: 1.5,
-      backgroundColor: colors.guideLine,
-    },
-    numberCircle: {
-      width: 26,
-      height: 26,
-      borderRadius: 13,
-      backgroundColor: colors.guideNumberBg,
-      borderWidth: colors.guideNumberBorderWidth,
-      borderColor: colors.guideNumberBorder,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: 14,
-      zIndex: 1,
-    },
-    numberText: {
-      color: colors.guideNumberText,
-      fontSize: 11,
-      fontWeight: '700',
-      letterSpacing: 0.5,
-    },
-    stepContent: {
-      flex: 1,
-      paddingBottom: 22,
-    },
-    stepContentLast: {
-      paddingBottom: 8,
     },
     stepTitle: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: colors.guideStepTitle,
-      marginBottom: 3,
-      letterSpacing: -0.2,
-      lineHeight: 20,
-      marginTop: 2,
+      fontSize: 14.5,
+      fontWeight: "700",
+      color: colors.textPrimary,
+      marginBottom: 2,
     },
-    stepDescription: {
+    stepDesc: {
       fontSize: 13,
-      color: colors.guideStepDesc,
+      color: colors.textMuted,
       lineHeight: 18,
     },
-    checkboxRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginTop: 6,
-      marginBottom: 6,
-      paddingVertical: 6,
+    divider: {
+      height: 1,
+      backgroundColor: colors.border,
+      marginVertical: 12,
     },
-    checkboxLabel: {
+    privacyBlock: {
+      paddingVertical: 2,
+    },
+    privacyTitle: {
       fontSize: 12.5,
-      color: colors.guideCheckboxLabel,
-      marginLeft: 8,
+      fontWeight: "700",
+      color: colors.textPrimary,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
+      marginBottom: 3,
+    },
+    prefRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginTop: 14,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderRadius: layout.radii.control,
+      backgroundColor: isDark ? colors.modalInputBg : colors.surfacePressed,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    prefRowPressed: {
+      opacity: 0.8,
+    },
+    prefLabel: {
+      fontSize: 13.5,
+      fontWeight: "600",
+      color: colors.textPrimary,
+    },
+    prefPill: {
+      minWidth: 44,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: layout.radii.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: "center",
+    },
+    prefPillActive: {
+      backgroundColor: isDark ? colors.surfaceElevated : colors.chipActiveBg,
+      borderColor: isDark ? colors.borderStrong : colors.chipActiveBorder,
+    },
+    prefPillText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: colors.textMuted,
+    },
+    prefPillTextActive: {
+      color: isDark ? colors.textPrimary : colors.chipActiveText,
+      fontWeight: "700",
     },
     footer: {
-      paddingHorizontal: 20,
+      paddingHorizontal: 18,
       paddingTop: 12,
       paddingBottom: 16,
       borderTopWidth: 1,
-      borderTopColor: colors.guideFooterBorder,
-      backgroundColor: colors.guideFooterBg,
+      borderTopColor: colors.border,
     },
-    ctaButton: {
-      backgroundColor: colors.guideCtaBg,
-      borderRadius: 14,
-      borderWidth: colors.guideCtaBorderWidth,
-      borderColor: colors.guideCtaBorder,
-      height: 48,
-      alignItems: 'center',
-      justifyContent: 'center',
+    ctaBtn: {
+      height: layout.controlHeight,
+      borderRadius: layout.radii.control,
+      backgroundColor: colors.contactsAddBtnBg,
+      borderWidth: isDark ? 1 : colors.contactsAddBtnBorderWidth,
+      borderColor: isDark ? colors.borderStrong : colors.contactsAddBtnBorder,
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
     },
-    ctaButtonText: {
-      color: colors.guideCtaText,
+    ctaText: {
       fontSize: 15,
-      fontWeight: '600',
-      letterSpacing: 0.2,
+      fontWeight: "700",
+      color: colors.contactsAddBtnText,
+    },
+    btnPressed: {
+      opacity: 0.75,
+      transform: [{ scale: 0.95 }],
     },
   });

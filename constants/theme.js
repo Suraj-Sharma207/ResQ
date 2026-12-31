@@ -27,8 +27,14 @@ export const layout = {
 };
 
 export const lightTheme = {
-  // Warm Off-White Light Mode tokens (coral background preserved verbatim)
-  bg: "#ff7043",
+  // Core semantic tokens (Warm Off-White Light Mode)
+  bg: "#FF5A2C",
+  appBgStart: "#FF8F5A",
+  appBgMid: "#FF5A2C",
+  appBgEnd: "#D9411E",
+  appBgOnStart: "#62DF74",
+  appBgOnMid: "#24B64D",
+  appBgOnEnd: "#148438",
   surface: "#F3EFE9",
   surfaceElevated: "#EADAD2",
   surfacePressed: "#E8E3DB",
@@ -90,8 +96,6 @@ export const lightTheme = {
   cardHeaderIcon: "#B83B17",
   medicalHeaderIconBg: "#EADAD2",
   medicalHeaderIcon: "#B83B17",
-  networkHeaderIconBg: "#DFE4EB",
-  networkHeaderIcon: "#3B67A3",
   itemIconBg: "#EADAD2",
   itemIcon: "#B83B17",
   itemLabel: "#6B655D",
@@ -102,13 +106,6 @@ export const lightTheme = {
   editPillBorder: "#D8D1C7",
   editPillBorderWidth: 1,
   editPillText: "#B83B17",
-  networkSubtitle: "#6B655D",
-  manageBtnBg: "#3B67A3",
-  manageBtnBorder: "transparent",
-  manageBtnBorderWidth: 0,
-  manageBtnText: "#F5F3EE",
-  manageBtnShadowColor: "#3B67A3",
-  manageBtnShadowOpacity: 0.2,
   shadowColor: "#000",
 
   // Inline Edit Mode (Profile)
@@ -173,7 +170,7 @@ export const lightTheme = {
 
   // UserGuideModal
   guideOverlayBg: "rgba(15, 23, 42, 0.45)",
-  guideCardBg: "#FFFFFF",
+  guideCardBg: "#F3EFE9",
   guideCardBorder: "transparent",
   guideCardBorderWidth: 0,
   guideCardShadowColor: "#0F172A",
@@ -192,23 +189,29 @@ export const lightTheme = {
   guideNumberBg: "#FF6347",
   guideNumberBorder: "transparent",
   guideNumberBorderWidth: 0,
-  guideNumberText: "#FFFFFF",
+  guideNumberText: "#F5F3EE",
   guideStepTitle: "#0F172A",
   guideStepDesc: "#64748B",
   guideCheckboxActive: "#FF6347",
   guideCheckboxInactive: "#94A3B8",
   guideCheckboxLabel: "#64748B",
-  guideFooterBg: "#FFFFFF",
+  guideFooterBg: "#F3EFE9",
   guideFooterBorder: "#F1F5F9",
   guideCtaBg: "#FF6347",
   guideCtaBorder: "transparent",
   guideCtaBorderWidth: 0,
-  guideCtaText: "#FFFFFF",
+  guideCtaText: "#F5F3EE",
 };
 
 export const darkTheme = {
   // True-black OLED dark-mode tokens (neutral grays, soft off-white text)
   bg: "#000000",
+  appBgStart: "#000000",
+  appBgMid: "#000000",
+  appBgEnd: "#000000",
+  appBgOnStart: "#000000",
+  appBgOnMid: "#000000",
+  appBgOnEnd: "#000000",
   surface: "#0E0E0E",
   surfaceElevated: "#1A1A1A",
   surfacePressed: "#141414",
@@ -270,8 +273,6 @@ export const darkTheme = {
   cardHeaderIcon: "#8E8E93",
   medicalHeaderIconBg: "#1F1211",
   medicalHeaderIcon: "#D93829",
-  networkHeaderIconBg: "#101924",
-  networkHeaderIcon: "#4A78B8",
   itemIconBg: "#1A1A1A",
   itemIcon: "#8E8E93",
   itemLabel: "#8E8E93",
@@ -282,13 +283,6 @@ export const darkTheme = {
   editPillBorder: "#222222",
   editPillBorderWidth: 1,
   editPillText: "#DCDCE0",
-  networkSubtitle: "#8E8E93",
-  manageBtnBg: "#1A1A1A",
-  manageBtnBorder: "#333333",
-  manageBtnBorderWidth: 1,
-  manageBtnText: "#DCDCE0",
-  manageBtnShadowColor: "transparent",
-  manageBtnShadowOpacity: 0,
   shadowColor: "transparent",
 
   // Inline Edit Mode (Profile)
@@ -299,7 +293,7 @@ export const darkTheme = {
   chipText: "#DCDCE0",
   chipActiveBg: "#229A5B",
   chipActiveBorder: "#229A5B",
-  chipActiveText: "#F0F0F2",
+  chipActiveText: "#DCDCE0",
   cameraBadgeBg: "#1A1A1A",
   cameraBadgeBorder: "#0E0E0E",
   errorBannerBg: "#1F1211",
@@ -311,7 +305,7 @@ export const darkTheme = {
   headerSaveBg: "#229A5B",
   headerSaveBorder: "transparent",
   headerSaveBorderWidth: 0,
-  headerSaveText: "#F0F0F2",
+  headerSaveText: "#DCDCE0",
 
   // Contacts (myCircle) screen
   contactsBg: "#000000",

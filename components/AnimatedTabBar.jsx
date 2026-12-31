@@ -41,7 +41,7 @@ const getTabMeta = (routeName) => {
     return { iconName: "people", labelText: "Contacts" };
   }
   if (lower === "profile") {
-    return { iconName: "person-circle-outline", labelText: "Profile" };
+    return { iconName: "settings-outline", labelText: "Settings" };
   }
   return { iconName: "ellipse-outline", labelText: routeName };
 };

@@ -1,12 +1,11 @@
 import { Tabs } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AccessibilityInfo, Easing, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Easing, useWindowDimensions } from "react-native";
 import AnimatedTabBar from "../../components/AnimatedTabBar";
-import { useAppTheme } from "../../constants/theme";
+import { AppBackgroundProvider } from "../../components/AppBackground";
 
 export default function TabsLayout() {
   const { width: screenWidth } = useWindowDimensions();
-  const { colors } = useAppTheme();
   const [reduceMotion, setReduceMotion] = useState(false);
 
   useEffect(() => {
@@ -38,7 +37,7 @@ export default function TabsLayout() {
       headerShown: false,
       lazy: false,
       sceneStyle: {
-        backgroundColor: colors.bg,
+        backgroundColor: "transparent",
       },
       tabBarStyle: {
         position: "absolute",
@@ -75,7 +74,7 @@ export default function TabsLayout() {
 
         return {
           sceneStyle: {
-            backgroundColor: colors.bg,
+            backgroundColor: "transparent",
             transform: [
               {
                 translateX: current.progress.interpolate({
@@ -88,11 +87,11 @@ export default function TabsLayout() {
         };
       },
     }),
-    [colors.bg, reduceMotion, screenWidth]
+    [reduceMotion, screenWidth]
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <AppBackgroundProvider>
       <Tabs
         detachInactiveScreens={false}
         screenOptions={screenOptions}
@@ -100,8 +99,8 @@ export default function TabsLayout() {
       >
         <Tabs.Screen name="home" options={{ title: "Home" }} />
         <Tabs.Screen name="myCircle" options={{ title: "Contacts" }} />
-        <Tabs.Screen name="profile" options={{ title: "Profile" }} />
+        <Tabs.Screen name="profile" options={{ title: "Settings" }} />
       </Tabs>
-    </View>
+    </AppBackgroundProvider>
   );
 }

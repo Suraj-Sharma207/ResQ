@@ -16,9 +16,16 @@ import BackgroundTimer from "react-native-background-timer";
 
 import useLocation from "../hooks/useLocation";
 import {
+  LOCATION_UNAVAILABLE_TEXT,
+  SMS_MODES,
+  buildEmergencyMessage,
+  clearLiveSession,
   getLastLocation,
   getLocalContacts,
+  getSmsSettings,
   isValidCoordinate,
+  saveLiveSession,
+  saveSmsSettings,
 } from "../services/storageService";
 import { sendSMS } from "../services/smsService";
 
@@ -154,7 +161,7 @@ export default function Alert() {
     }
 
     // 5. Fallback string
-    return "Location unavailable";
+    return LOCATION_UNAVAILABLE_TEXT;
   }, []);
 
   const triggerEmergencySMS = useCallback(async () => {
@@ -162,18 +169,45 @@ export default function Alert() {
     hasSentRef.current = true;
 
     try {
-      const currentContacts =
-        contactsRef.current.length > 0 ? contactsRef.current : await getLocalContacts();
+      const [currentContacts, smsSettings] = await Promise.all([
+        contactsRef.current.length > 0 ? contactsRef.current : getLocalContacts(),
+        getSmsSettings(),
+      ]);
 
       if (currentContacts.length > 0) {
         const phoneNumbers = currentContacts.map((c) => c.phone);
         const locationText = await resolveEmergencyLocation();
-        const message = `EMERGENCY! I need help. Location: ${locationText}`;
+        const isLive = smsSettings.mode === SMS_MODES.LIVE;
+        const message = buildEmergencyMessage({
+          mode: smsSettings.mode,
+          customText: isLive ? smsSettings.liveMessage : smsSettings.singleMessage,
+          locationText,
+          updateIndex: isLive ? 1 : undefined,
+          maxUpdates: isLive ? smsSettings.maxUpdates : undefined,
+        });
 
         if (__DEV__) {
           console.log(`[Alert] Sending Auto-SMS to ${phoneNumbers.length} emergency contact(s)`);
         }
         await sendSMS(phoneNumbers, message);
+
+        if (isLive && smsSettings.maxUpdates > 1) {
+          const now = Date.now();
+          await saveLiveSession({
+            active: true,
+            sentCount: 1,
+            maxUpdates: smsSettings.maxUpdates,
+            intervalMinutes: smsSettings.intervalMinutes,
+            lastSentAt: now,
+            startedAt: now,
+            contactCount: phoneNumbers.length,
+          });
+        } else {
+          await clearLiveSession();
+          if (isLive) {
+            await saveSmsSettings({ ...smsSettings, mode: SMS_MODES.SINGLE });
+          }
+        }
       }
     } catch (err) {
       console.error("Failed to trigger emergency SMS:", err);
@@ -181,7 +215,7 @@ export default function Alert() {
       redirectTimerRef.current = setTimeout(() => {
         safeStopAlert();
         keepLockScreenRef.current = true;
-        router.replace({ pathname: "/profile", params: { emergency: "true" } });
+        router.replace("/emergency");
       }, 3000);
     }
   }, [resolveEmergencyLocation, router, safeStopAlert]);

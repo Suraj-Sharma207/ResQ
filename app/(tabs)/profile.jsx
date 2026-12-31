@@ -5,7 +5,6 @@ import {
   Image,
   InteractionManager,
   KeyboardAvoidingView,
-  NativeModules,
   Platform,
   ScrollView,
   StyleSheet,
@@ -16,14 +15,17 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 
+import PermissionsModal from "../../components/PermissionsModal";
+import SmsSettingsModal from "../../components/SmsSettingsModal";
+import { checkAllSOSPermissions } from "../../services/permissionService";
 import {
-  getLocalContacts,
+  DEFAULT_SMS_SETTINGS,
   getLocalProfile,
+  getSmsSettings,
   saveLocalProfile,
 } from "../../services/storageService";
 import { layout, useAppTheme } from "../../constants/theme";
@@ -79,10 +81,7 @@ export default function Profile() {
     Math.round(screenHeight * layout.topMarginRatio)
   );
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const router = useRouter();
-  const { emergency } = useLocalSearchParams();
 
-  const [contacts, setContacts] = useState([]);
   const [userData, setUserData] = useState(EMPTY_PROFILE);
   const [draft, setDraft] = useState(EMPTY_PROFILE);
   const [isEditing, setIsEditing] = useState(false);
@@ -90,10 +89,13 @@ export default function Profile() {
   const [errorMessage, setErrorMessage] = useState("");
   const [errorField, setErrorField] = useState(null);
   const [focusedField, setFocusedField] = useState(null);
+  const [smsSettings, setSmsSettings] = useState({ ...DEFAULT_SMS_SETTINGS });
+  const [smsSettingsVisible, setSmsSettingsVisible] = useState(false);
+  const [permModalVisible, setPermModalVisible] = useState(false);
+  const [permStatus, setPermStatus] = useState(null);
 
   const isEditingRef = useRef(isEditing);
   const userDataRef = useRef(userData);
-  const contactsRef = useRef(contacts);
 
   useEffect(() => {
     isEditingRef.current = isEditing;
@@ -103,20 +105,18 @@ export default function Profile() {
     userDataRef.current = userData;
   }, [userData]);
 
-  useEffect(() => {
-    contactsRef.current = contacts;
-  }, [contacts]);
-
-  // Reload profile and contacts after tab transition completes to keep slides smooth
+  // Reload profile and SMS settings after tab transition completes to keep slides smooth
   useFocusEffect(
     useCallback(() => {
       let isActive = true;
       const task = InteractionManager.runAfterInteractions(async () => {
-        const [localProfile, localContacts] = await Promise.all([
+        const [localProfile, storedSmsSettings] = await Promise.all([
           getLocalProfile(),
-          getLocalContacts(),
+          getSmsSettings(),
         ]);
         if (!isActive) return;
+
+        setSmsSettings(storedSmsSettings);
 
         if (localProfile) {
           const normalized = { ...EMPTY_PROFILE, ...localProfile };
@@ -127,32 +127,13 @@ export default function Profile() {
             }
           }
         }
-
-        const nextContacts = localContacts || [];
-        if (JSON.stringify(nextContacts) !== JSON.stringify(contactsRef.current)) {
-          setContacts(nextContacts);
-        }
       });
 
       return () => {
         isActive = false;
         task.cancel();
-
-        if (emergency === "true") {
-          if (Platform.OS === "android") {
-            const setMode = NativeModules.CrashSensor?.setCrashAlertMode;
-            if (typeof setMode === "function") {
-              try {
-                setMode(false);
-              } catch (err) {
-                console.warn("Failed to clear crash alert mode:", err);
-              }
-            }
-          }
-          router.setParams({ emergency: undefined });
-        }
       };
-    }, [emergency, router])
+    }, [])
   );
 
   const enterEditMode = () => {
@@ -324,15 +305,7 @@ export default function Profile() {
   const displayedPhoto = isEditing ? draft.photo : userData.photo;
 
   return (
-    <LinearGradient colors={colors.profileGradient} style={styles.container}>
-      {/* Ambient background watermark shapes */}
-      {colors.showDecorativeCircles && (
-        <>
-          <View style={styles.decorCircleTop1} pointerEvents="none" />
-          <View style={styles.decorCircleBottom} pointerEvents="none" />
-        </>
-      )}
-
+    <View style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={["left", "right"]}>
         <KeyboardAvoidingView
           style={styles.flex}
@@ -385,103 +358,9 @@ export default function Profile() {
                   </TouchableOpacity>
                 </>
               ) : (
-                <>
-                  <Text style={styles.screenTitle}>Profile</Text>
-
-                  <TouchableOpacity
-                    style={styles.editPill}
-                    onPress={enterEditMode}
-                    activeOpacity={0.78}
-                  >
-                    <Text style={styles.editPillText}>Edit</Text>
-                  </TouchableOpacity>
-                </>
+                <Text style={styles.screenTitle}>Settings</Text>
               )}
             </View>
-
-            {/* Row 2: Clean Identity Block */}
-            {isEditing ? (
-              <View style={styles.identityEditBlock}>
-                <TouchableOpacity
-                  style={styles.avatarContainerEdit}
-                  onPress={pickPhoto}
-                  activeOpacity={0.85}
-                  disabled={isSaving}
-                >
-                  {displayedPhoto ? (
-                    <Image
-                      source={{ uri: displayedPhoto }}
-                      style={styles.avatarImageEdit}
-                    />
-                  ) : (
-                    <View style={styles.avatarPlaceholderEdit}>
-                      <Ionicons
-                        name="person"
-                        size={38}
-                        color={colors.avatarIcon}
-                      />
-                    </View>
-                  )}
-                  <View style={styles.cameraIconBadge}>
-                    <Ionicons
-                      name="camera"
-                      size={13}
-                      color={colors.avatarIcon}
-                    />
-                  </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.changePhotoBtn}
-                  onPress={pickPhoto}
-                  disabled={isSaving}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.changePhotoText}>Change photo</Text>
-                </TouchableOpacity>
-
-                {draft.photo ? (
-                  <TouchableOpacity
-                    style={styles.removePhotoBtn}
-                    onPress={() => updateDraft("photo", "")}
-                    disabled={isSaving}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.removePhotoText}>Remove photo</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            ) : (
-              <View style={styles.identityViewRow}>
-                <TouchableOpacity
-                  style={styles.avatarContainerView}
-                  onPress={enterEditMode}
-                  activeOpacity={0.85}
-                >
-                  {displayedPhoto ? (
-                    <Image
-                      source={{ uri: displayedPhoto }}
-                      style={styles.avatarImageView}
-                    />
-                  ) : (
-                    <View style={styles.avatarPlaceholderView}>
-                      <Ionicons
-                        name="person"
-                        size={30}
-                        color={colors.avatarIcon}
-                      />
-                    </View>
-                  )}
-                </TouchableOpacity>
-
-                <View style={styles.identityTextContainer}>
-                  <Text style={styles.userName} numberOfLines={1}>
-                    {userData.name || "ResQ User"}
-                  </Text>
-                  <Text style={styles.userSubtitle}>Safety profile</Text>
-                </View>
-              </View>
-            )}
 
             {/* Inline validation error banner */}
             {isEditing && errorMessage ? (
@@ -491,61 +370,138 @@ export default function Profile() {
               </View>
             ) : null}
 
-            {/* --- PERSONAL INFO CARD (Edit Mode only) --- */}
-            {isEditing && (
-              <View style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.cardHeaderLeft}>
-                    <View style={styles.headerIconBg}>
+            {/* --- CARD 1: SAFETY PROFILE (Identity + Parents Details + Medical Info) --- */}
+            <Text style={styles.sectionLabel}>Safety Profile</Text>
+            <View style={styles.card}>
+              {isEditing ? (
+                <>
+                  <View style={styles.identityEditBlock}>
+                    <TouchableOpacity
+                      style={styles.avatarContainerEdit}
+                      onPress={pickPhoto}
+                      activeOpacity={0.85}
+                      disabled={isSaving}
+                    >
+                      {displayedPhoto ? (
+                        <Image
+                          source={{ uri: displayedPhoto }}
+                          style={styles.avatarImageEdit}
+                        />
+                      ) : (
+                        <View style={styles.avatarPlaceholderEdit}>
+                          <Ionicons
+                            name="person"
+                            size={38}
+                            color={colors.avatarIcon}
+                          />
+                        </View>
+                      )}
+                      <View style={styles.cameraIconBadge}>
+                        <Ionicons
+                          name="camera"
+                          size={13}
+                          color={colors.avatarIcon}
+                        />
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.changePhotoBtn}
+                      onPress={pickPhoto}
+                      disabled={isSaving}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={styles.changePhotoCardText}>Change photo</Text>
+                    </TouchableOpacity>
+
+                    {draft.photo ? (
+                      <TouchableOpacity
+                        style={styles.removePhotoBtn}
+                        onPress={() => updateDraft("photo", "")}
+                        disabled={isSaving}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.removePhotoCardText}>Remove photo</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.itemRow}>
+                    <View style={styles.itemIconBg}>
                       <Ionicons
-                        name="person"
-                        size={18}
-                        color={colors.cardHeaderIcon}
+                        name="id-card"
+                        size={15}
+                        color={colors.itemIcon}
                       />
                     </View>
-                    <Text style={styles.cardTitle}>Personal Info</Text>
+                    <View style={styles.itemTextContainer}>
+                      <Text style={styles.itemLabel}>Full Name</Text>
+                      <TextInput
+                        style={[
+                          styles.inlineInput,
+                          focusedField === "name" && styles.inputFocused,
+                          errorField === "name" && styles.inputError,
+                        ]}
+                        value={draft.name}
+                        onChangeText={(text) => updateDraft("name", text)}
+                        onFocus={() => setFocusedField("name")}
+                        onBlur={() => setFocusedField(null)}
+                        placeholder="ResQ User"
+                        placeholderTextColor={colors.textMuted}
+                        maxLength={MAX_NAME_LENGTH}
+                        editable={!isSaving}
+                      />
+                    </View>
                   </View>
-                </View>
+                </>
+              ) : (
+                <View style={styles.identityCardRow}>
+                  <TouchableOpacity
+                    style={styles.avatarContainerView}
+                    onPress={enterEditMode}
+                    activeOpacity={0.85}
+                  >
+                    {displayedPhoto ? (
+                      <Image
+                        source={{ uri: displayedPhoto }}
+                        style={styles.avatarImageView}
+                      />
+                    ) : (
+                      <View style={styles.avatarPlaceholderView}>
+                        <Ionicons
+                          name="person"
+                          size={28}
+                          color={colors.avatarIcon}
+                        />
+                      </View>
+                    )}
+                  </TouchableOpacity>
 
-                <View style={styles.itemRow}>
-                  <View style={styles.itemIconBg}>
-                    <Ionicons
-                      name="id-card"
-                      size={15}
-                      color={colors.itemIcon}
-                    />
+                  <View style={styles.identityTextContainer}>
+                    <Text style={styles.cardUserName} numberOfLines={1}>
+                      {userData.name || "ResQ User"}
+                    </Text>
+                    <Text style={styles.cardUserSubtitle}>Medical ID</Text>
                   </View>
-                  <View style={styles.itemTextContainer}>
-                    <Text style={styles.itemLabel}>Full Name</Text>
-                    <TextInput
-                      style={[
-                        styles.inlineInput,
-                        focusedField === "name" && styles.inputFocused,
-                        errorField === "name" && styles.inputError,
-                      ]}
-                      value={draft.name}
-                      onChangeText={(text) => updateDraft("name", text)}
-                      onFocus={() => setFocusedField("name")}
-                      onBlur={() => setFocusedField(null)}
-                      placeholder="ResQ User"
-                      placeholderTextColor={colors.textMuted}
-                      maxLength={MAX_NAME_LENGTH}
-                      editable={!isSaving}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
 
-            {/* --- 1. PARENTS DETAILS CARD --- */}
-            <View style={styles.card}>
-              <View style={styles.cardHeader}>
-                <View style={styles.cardHeaderLeft}>
-                  <View style={styles.headerIconBg}>
-                    <Ionicons name="people" size={18} color={colors.cardHeaderIcon} />
-                  </View>
-                  <Text style={styles.cardTitle}>Parents Details</Text>
+                  <TouchableOpacity
+                    style={styles.editPill}
+                    onPress={enterEditMode}
+                    activeOpacity={0.78}
+                  >
+                    <Text style={styles.editPillText}>Edit</Text>
+                  </TouchableOpacity>
                 </View>
+              )}
+
+              <View style={styles.sectionDivider} />
+
+              {/* Parents Details */}
+              <View style={styles.subSectionHeader}>
+                <View style={styles.headerIconBg}>
+                  <Ionicons name="people" size={16} color={colors.cardHeaderIcon} />
+                </View>
+                <Text style={styles.subSectionTitle}>Parents Details</Text>
               </View>
 
               {/* Phone */}
@@ -608,26 +564,24 @@ export default function Profile() {
                   )}
                 </View>
               </View>
-            </View>
 
-            {/* --- 2. MEDICAL INFO CARD --- */}
-            <View style={styles.card}>
-              <View style={styles.cardHeader}>
-                <View style={styles.cardHeaderLeft}>
-                  <View
-                    style={[
-                      styles.headerIconBg,
-                      { backgroundColor: colors.medicalHeaderIconBg },
-                    ]}
-                  >
-                    <Ionicons
-                      name="medical"
-                      size={18}
-                      color={colors.medicalHeaderIcon}
-                    />
-                  </View>
-                  <Text style={styles.cardTitle}>Medical Info</Text>
+              <View style={styles.sectionDivider} />
+
+              {/* Medical Info */}
+              <View style={styles.subSectionHeader}>
+                <View
+                  style={[
+                    styles.headerIconBg,
+                    { backgroundColor: colors.medicalHeaderIconBg },
+                  ]}
+                >
+                  <Ionicons
+                    name="medical"
+                    size={16}
+                    color={colors.medicalHeaderIcon}
+                  />
                 </View>
+                <Text style={styles.subSectionTitle}>Medical Info</Text>
               </View>
 
               {/* Blood Group */}
@@ -753,49 +707,78 @@ export default function Profile() {
               </View>
             </View>
 
-            {/* --- 3. EMERGENCY NETWORK CARD (always read-only) --- */}
-            <View style={styles.card}>
-              <View style={styles.cardHeader}>
-                <View style={styles.cardHeaderLeft}>
-                  <View
-                    style={[
-                      styles.headerIconBg,
-                      { backgroundColor: colors.networkHeaderIconBg },
-                    ]}
+            {/* --- CARD 2: SOS SETTINGS (hidden while editing Profile) --- */}
+            {!isEditing && (
+              <>
+                <Text style={styles.sectionLabel}>SOS Settings</Text>
+                <View style={styles.card}>
+                  <TouchableOpacity
+                    style={styles.settingsRow}
+                    onPress={async () => {
+                      const latest = await getSmsSettings();
+                      setSmsSettings(latest);
+                      setSmsSettingsVisible(true);
+                    }}
+                    activeOpacity={0.75}
                   >
+                    <View style={styles.itemTextContainer}>
+                      <Text style={styles.itemValue}>SMS Messages & Timing</Text>
+                      <Text style={styles.itemLabel}>
+                        {smsSettings.maxUpdates} updates every {smsSettings.intervalMinutes} min
+                      </Text>
+                    </View>
                     <Ionicons
-                      name="shield-checkmark"
+                      name="chevron-forward"
                       size={18}
-                      color={colors.networkHeaderIcon}
+                      color={colors.textMuted}
                     />
-                  </View>
-                  <Text style={styles.cardTitle}>Emergency Network</Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.settingsDivider} />
+
+                  <TouchableOpacity
+                    style={styles.settingsRow}
+                    onPress={async () => {
+                      const status = await checkAllSOSPermissions();
+                      setPermStatus(status);
+                      setPermModalVisible(true);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.itemTextContainer}>
+                      <Text style={styles.itemValue}>SOS Permissions</Text>
+                      <Text style={styles.itemLabel}>
+                        SMS, location, and lock-screen alerts
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={colors.textMuted}
+                    />
+                  </TouchableOpacity>
                 </View>
-              </View>
-
-              <Text style={styles.networkSubtitle}>
-                You have {contacts.length} trusted{" "}
-                {contacts.length === 1 ? "contact" : "contacts"} active.
-              </Text>
-
-              <TouchableOpacity
-                style={styles.manageBtn}
-                onPress={() => router.push("/myCircle")}
-                activeOpacity={0.85}
-              >
-                <Ionicons
-                  name="people"
-                  size={18}
-                  color={colors.manageBtnText}
-                  style={{ marginRight: 8 }}
-                />
-                <Text style={styles.manageBtnText}>Manage Contacts</Text>
-              </TouchableOpacity>
-            </View>
+              </>
+            )}
           </ScrollView>
+
+          <SmsSettingsModal
+            visible={smsSettingsVisible}
+            settings={smsSettings}
+            onClose={() => setSmsSettingsVisible(false)}
+            onSave={(saved) => setSmsSettings(saved)}
+          />
+
+          <PermissionsModal
+            visible={permModalVisible}
+            initialStatus={permStatus}
+            ctaLabel="Done"
+            onClose={() => setPermModalVisible(false)}
+            onContinue={() => setPermModalVisible(false)}
+          />
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </LinearGradient>
+    </View>
   );
 }
 
@@ -803,6 +786,7 @@ const createStyles = (colors, isDark) =>
   StyleSheet.create({
     container: {
       flex: 1,
+      backgroundColor: "transparent",
     },
     flex: {
       flex: 1,
@@ -812,28 +796,6 @@ const createStyles = (colors, isDark) =>
     },
     scrollContent: {
       paddingHorizontal: layout.gutter,
-    },
-
-    // Subtle ambient watermark rings
-    decorCircleTop1: {
-      position: "absolute",
-      top: -60,
-      right: -60,
-      width: 230,
-      height: 230,
-      borderRadius: 115,
-      borderWidth: 28,
-      borderColor: colors.profileDecorBorderTop,
-    },
-    decorCircleBottom: {
-      position: "absolute",
-      bottom: 90,
-      left: -70,
-      width: 200,
-      height: 200,
-      borderRadius: 100,
-      borderWidth: 24,
-      borderColor: colors.profileDecorBorderBottom,
     },
 
     // Row 1: Dedicated Top Action Bar
@@ -850,22 +812,17 @@ const createStyles = (colors, isDark) =>
       color: colors.profileNameText,
     },
     editPill: {
-      height: layout.iconButtonSize,
+      height: 36,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: colors.editPillBg,
-      borderWidth: colors.editPillBorderWidth,
-      borderColor: colors.editPillBorder,
-      paddingHorizontal: 16,
+      backgroundColor: colors.surfaceElevated,
+      borderWidth: 1,
+      borderColor: colors.border,
+      paddingHorizontal: 14,
       borderRadius: layout.radii.pill,
-      shadowColor: colors.shadowColor,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: colors.settingsShadowOpacity,
-      shadowRadius: 5,
-      elevation: isDark ? 0 : 2,
     },
     editPillText: {
-      fontSize: 14,
+      fontSize: 13,
       fontWeight: "600",
       color: colors.editPillText,
     },
@@ -916,19 +873,27 @@ const createStyles = (colors, isDark) =>
       opacity: 0.65,
     },
 
-    // Row 2: Identity Block (View Mode)
-    identityViewRow: {
+    sectionLabel: {
+      fontSize: 12,
+      fontWeight: "700",
+      color: colors.profileSubtitleText,
+      textTransform: "uppercase",
+      letterSpacing: 0.6,
+      marginBottom: 8,
+      marginTop: 4,
+      paddingHorizontal: 2,
+    },
+    identityCardRow: {
       flexDirection: "row",
       alignItems: "center",
-      marginBottom: 20,
     },
     avatarContainerView: {
-      width: 64,
-      height: 64,
-      borderRadius: 32,
+      width: 56,
+      height: 56,
+      borderRadius: 28,
       backgroundColor: colors.avatarBg,
-      borderWidth: isDark ? 1 : 2,
-      borderColor: colors.avatarBorder,
+      borderWidth: 1,
+      borderColor: colors.border,
       alignItems: "center",
       justifyContent: "center",
       overflow: "hidden",
@@ -948,15 +913,40 @@ const createStyles = (colors, isDark) =>
       marginLeft: 14,
       flex: 1,
     },
-    userName: {
-      fontSize: 20,
+    cardUserName: {
+      fontSize: 18,
       fontWeight: "700",
-      color: colors.profileNameText,
+      color: colors.cardTitle,
     },
-    userSubtitle: {
-      ...layout.typography.subtitle,
-      color: colors.profileSubtitleText,
+    cardUserSubtitle: {
+      fontSize: 12.5,
+      color: colors.itemLabel,
       marginTop: 2,
+    },
+    sectionDivider: {
+      height: 1,
+      backgroundColor: colors.itemDivider,
+      marginVertical: 14,
+    },
+    subSectionHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      marginBottom: 10,
+    },
+    subSectionTitle: {
+      fontSize: 14.5,
+      fontWeight: "700",
+      color: colors.cardTitle,
+    },
+    changePhotoCardText: {
+      fontSize: 13.5,
+      fontWeight: "600",
+      color: colors.editPillText,
+    },
+    removePhotoCardText: {
+      fontSize: 12.5,
+      fontWeight: "500",
+      color: colors.itemLabel,
     },
 
     // Row 2: Identity Block (Edit Mode)
@@ -1185,31 +1175,14 @@ const createStyles = (colors, isDark) =>
       fontWeight: "700",
     },
 
-    // Emergency Network Card specific
-    networkSubtitle: {
-      fontSize: 13,
-      color: colors.networkSubtitle,
-      marginBottom: 14,
-      marginTop: 2,
-    },
-    manageBtn: {
-      backgroundColor: colors.manageBtnBg,
-      borderWidth: colors.manageBtnBorderWidth,
-      borderColor: colors.manageBtnBorder,
-      height: layout.controlHeight,
-      borderRadius: layout.radii.control,
+    settingsRow: {
       flexDirection: "row",
-      justifyContent: "center",
       alignItems: "center",
-      shadowColor: colors.manageBtnShadowColor,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: colors.manageBtnShadowOpacity,
-      shadowRadius: 6,
-      elevation: isDark ? 0 : 3,
+      paddingVertical: 8,
     },
-    manageBtnText: {
-      color: colors.manageBtnText,
-      fontSize: 15,
-      fontWeight: "700",
+    settingsDivider: {
+      height: 1,
+      backgroundColor: colors.itemDivider,
+      marginVertical: 6,
     },
   });

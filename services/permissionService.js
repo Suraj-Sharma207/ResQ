@@ -62,13 +62,17 @@ const checkAndroidRuntimePermission = async (permission) => {
   }
 };
 
-export const checkSMSPermission = async () =>
-  checkAndroidRuntimePermission(PermissionsAndroid.PERMISSIONS.SEND_SMS);
+export const checkSMSPermission = async () => {
+  if (Platform.OS !== "android" || !PermissionsAndroid) return true;
+  return checkAndroidRuntimePermission(PermissionsAndroid.PERMISSIONS?.SEND_SMS);
+};
 
 export const checkNotificationPermission = async () => {
-  if (Platform.OS !== "android" || Platform.Version < 33) return true;
+  if (Platform.OS !== "android" || Platform.Version < 33 || !PermissionsAndroid) {
+    return true;
+  }
   return checkAndroidRuntimePermission(
-    PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+    PermissionsAndroid.PERMISSIONS?.POST_NOTIFICATIONS
   );
 };
 
@@ -157,7 +161,9 @@ export const checkAllSOSPermissions = async () => {
 };
 
 export const requestSMSPermission = async () => {
-  if (Platform.OS !== "android") return { granted: true, neverAskAgain: false };
+  if (Platform.OS !== "android" || !PermissionsAndroid?.PERMISSIONS?.SEND_SMS) {
+    return { granted: true, neverAskAgain: false };
+  }
   const alreadyGranted = await checkSMSPermission();
   if (alreadyGranted) return { granted: true, neverAskAgain: false };
 
@@ -182,7 +188,11 @@ export const requestSMSPermission = async () => {
 };
 
 export const requestNotificationPermission = async () => {
-  if (Platform.OS !== "android" || Platform.Version < 33) {
+  if (
+    Platform.OS !== "android" ||
+    Platform.Version < 33 ||
+    !PermissionsAndroid?.PERMISSIONS?.POST_NOTIFICATIONS
+  ) {
     return { granted: true, neverAskAgain: false };
   }
   const alreadyGranted = await checkNotificationPermission();

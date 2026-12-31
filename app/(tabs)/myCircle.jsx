@@ -132,15 +132,6 @@ export default function MyCircle() {
 
   return (
     <View style={styles.screen}>
-      {/* Subtle background decorative shapes matching the reference */}
-      {colors.showDecorativeCircles && (
-        <>
-          <View style={styles.decorCircleTop1} pointerEvents="none" />
-          <View style={styles.decorCircleTop2} pointerEvents="none" />
-          <View style={styles.decorCircleBottom} pointerEvents="none" />
-        </>
-      )}
-
       <SafeAreaView style={styles.safeArea} edges={["left", "right"]}>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -290,7 +281,7 @@ const createStyles = (colors, isDark) =>
   StyleSheet.create({
     screen: {
       flex: 1,
-      backgroundColor: colors.contactsBg,
+      backgroundColor: "transparent",
     },
     safeArea: {
       flex: 1,
@@ -298,37 +289,6 @@ const createStyles = (colors, isDark) =>
     keyboardAvoid: {
       flex: 1,
       paddingHorizontal: layout.gutter,
-    },
-
-    // Subtle background watermark shapes
-    decorCircleTop1: {
-      position: "absolute",
-      top: -70,
-      right: -70,
-      width: 250,
-      height: 250,
-      borderRadius: 125,
-      borderWidth: 32,
-      borderColor: colors.decorCircleBorder1,
-    },
-    decorCircleTop2: {
-      position: "absolute",
-      top: 75,
-      right: 45,
-      width: 48,
-      height: 48,
-      borderRadius: 24,
-      backgroundColor: colors.decorCircleFill2,
-    },
-    decorCircleBottom: {
-      position: "absolute",
-      bottom: 80,
-      left: -80,
-      width: 220,
-      height: 220,
-      borderRadius: 110,
-      borderWidth: 28,
-      borderColor: colors.decorCircleBorderBottom,
     },
 
     // Header styles
