@@ -1,5 +1,31 @@
 import { useColorScheme } from "react-native";
 
+export const layout = {
+  gutter: 20,
+  headerTopOffset: 16,
+  topMarginRatio: 0.05,
+  iconButtonSize: 40,
+  controlHeight: 52,
+  radii: {
+    card: 16,
+    control: 12,
+    iconButton: 12,
+    pill: 999,
+  },
+  typography: {
+    title: {
+      fontSize: 23,
+      fontWeight: "700",
+      letterSpacing: -0.2,
+    },
+    subtitle: {
+      fontSize: 13,
+      fontWeight: "400",
+      lineHeight: 18,
+    },
+  },
+};
+
 export const lightTheme = {
   // Core semantic tokens (extracted from ResQ's existing light UI)
   bg: "#ff7043",
@@ -255,8 +281,8 @@ export const darkTheme = {
   sosInnerOffBg: "#2A2925",
   sosInnerOffBorder: "#47453F",
   sosInnerOffBorderWidth: 1,
-  sosInnerOnBg: "#229A5B",
-  sosInnerOnBorder: "#229A5B",
+  sosInnerOnBg: "#2A2925",
+  sosInnerOnBorder: "#47453F",
   sosInnerOnBorderWidth: 1,
   sosButtonText: "#F5F3EE",
   testBtnBg: "#161614",

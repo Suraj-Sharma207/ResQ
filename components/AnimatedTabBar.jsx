@@ -16,7 +16,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
-import { useAppTheme } from "../constants/theme";
+import { layout, useAppTheme } from "../constants/theme";
 
 const PILL_SPRING_CONFIG = {
   damping: 24,
@@ -104,11 +104,13 @@ function TabItem({
       accessibilityState={isFocused ? { selected: true } : {}}
       accessibilityLabel={options.tabBarAccessibilityLabel ?? labelText}
       testID={options.tabBarButtonTestID}
+      focusable={false}
+      android_ripple={null}
       onPress={handlePress}
       onLongPress={handleLongPress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={tabStyle}
+      style={[tabStyle, stylesStatic.tabReset]}
     >
       <Animated.View style={[stylesStatic.tabContent, animatedPressStyle]}>
         <Ionicons name={iconName} size={22} color={tintColor} />
@@ -255,6 +257,9 @@ export default function AnimatedTabBar({ state, descriptors, navigation }) {
 }
 
 const stylesStatic = StyleSheet.create({
+  tabReset: {
+    outlineWidth: 0,
+  },
   tabContent: {
     alignItems: "center",
     justifyContent: "center",
@@ -270,12 +275,13 @@ const createStyles = (colors, isDark) =>
       bottom: 0,
       left: 0,
       right: 0,
+      paddingHorizontal: layout.gutter,
       alignItems: "center",
     },
     capsule: {
-      width: "90%",
+      width: "100%",
       height: 65,
-      borderRadius: 999,
+      borderRadius: layout.radii.pill,
       overflow: "hidden",
       backgroundColor: colors.tabBarBg,
       borderWidth: colors.tabBarBorderWidth,
@@ -298,7 +304,7 @@ const createStyles = (colors, isDark) =>
       top: 0,
       bottom: 0,
       left: 0,
-      borderRadius: 999,
+      borderRadius: layout.radii.pill,
       backgroundColor: colors.tabIndicatorBg,
       borderWidth: colors.tabIndicatorBorderWidth,
       borderColor: colors.tabIndicatorBorder,

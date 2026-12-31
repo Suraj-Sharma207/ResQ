@@ -63,6 +63,7 @@ export default function Alert() {
   const coordsRef = useRef(coords);
   const contactsRef = useRef(contacts);
   const hasSentRef = useRef(false);
+  const keepLockScreenRef = useRef(false);
   const redirectTimerRef = useRef(null);
 
   useEffect(() => {
@@ -73,11 +74,14 @@ export default function Alert() {
     contactsRef.current = contacts;
   }, [contacts]);
 
-  // Enable lock-screen alert flags only while Alert screen is mounted.
+  // Enable lock-screen alert flags while Alert screen is mounted;
+  // keep them enabled only when auto-redirecting to Profile after SMS dispatch.
   useEffect(() => {
     setCrashAlertMode(true);
     return () => {
-      setCrashAlertMode(false);
+      if (!keepLockScreenRef.current) {
+        setCrashAlertMode(false);
+      }
     };
   }, []);
 
@@ -176,8 +180,8 @@ export default function Alert() {
     } finally {
       redirectTimerRef.current = setTimeout(() => {
         safeStopAlert();
-        setCrashAlertMode(false);
-        router.replace("/profile");
+        keepLockScreenRef.current = true;
+        router.replace({ pathname: "/profile", params: { emergency: "true" } });
       }, 3000);
     }
   }, [resolveEmergencyLocation, router, safeStopAlert]);
@@ -224,6 +228,7 @@ export default function Alert() {
   // --- MANUAL STOP BUTTON ---
   const handleStopAlert = () => {
     hasSentRef.current = true;
+    keepLockScreenRef.current = false;
     BackgroundTimer.stopBackgroundTimer();
     if (redirectTimerRef.current) {
       clearTimeout(redirectTimerRef.current);

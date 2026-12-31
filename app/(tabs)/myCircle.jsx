@@ -8,17 +8,24 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { getLocalContacts, saveLocalContacts } from "../../services/storageService";
-import { useAppTheme } from "../../constants/theme";
+import { layout, useAppTheme } from "../../constants/theme";
 
 const MAX_NAME_LENGTH = 50;
 const PHONE_DIGIT_COUNT = 10;
 
 export default function MyCircle() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const headerTopPadding = Math.max(
+    insets.top + layout.headerTopOffset,
+    Math.round(screenHeight * layout.topMarginRatio)
+  );
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -110,17 +117,19 @@ export default function MyCircle() {
         </>
       )}
 
-      <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+      <SafeAreaView style={styles.safeArea} edges={["left", "right"]}>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.keyboardAvoid}
+          style={[
+            styles.keyboardAvoid,
+            { paddingTop: headerTopPadding },
+          ]}
         >
-          {/* Header section with horizontal accent line */}
+          {/* Header section */}
           <View style={styles.header}>
-            <View style={styles.accentBar} />
-            <Text style={styles.title}>Add Contacts</Text>
+            <Text style={styles.title}>Add Contact</Text>
             <Text style={styles.subtitle}>
-              Save contact details to stay connected
+              Save trusted numbers for emergency alerts
             </Text>
           </View>
 
@@ -245,8 +254,7 @@ const createStyles = (colors, isDark) =>
     },
     keyboardAvoid: {
       flex: 1,
-      paddingHorizontal: 22,
-      paddingTop: 16,
+      paddingHorizontal: layout.gutter,
     },
 
     // Subtle background watermark shapes
@@ -282,28 +290,16 @@ const createStyles = (colors, isDark) =>
 
     // Header styles
     header: {
-      marginBottom: 24,
-    },
-    accentBar: {
-      width: 44,
-      height: 3.5,
-      borderRadius: 2,
-      backgroundColor: colors.contactsAccentBar,
-      marginBottom: 12,
-      opacity: isDark ? 1 : 0.95,
+      marginBottom: 20,
     },
     title: {
-      fontSize: 28,
-      fontWeight: "700",
+      ...layout.typography.title,
       color: colors.contactsTitle,
-      letterSpacing: 0.2,
-      marginBottom: 6,
+      marginBottom: 4,
     },
     subtitle: {
-      fontSize: 14,
+      ...layout.typography.subtitle,
       color: colors.contactsSubtitle,
-      fontWeight: "400",
-      lineHeight: 20,
     },
 
     // Form styles
@@ -313,11 +309,11 @@ const createStyles = (colors, isDark) =>
     inputRow: {
       flexDirection: "row",
       alignItems: "center",
-      height: 52,
+      height: layout.controlHeight,
       backgroundColor: colors.contactsInputBg,
       borderWidth: isDark ? 1 : 1.5,
       borderColor: colors.contactsInputBorder,
-      borderRadius: 16,
+      borderRadius: layout.radii.control,
       paddingHorizontal: 14,
       marginBottom: 14,
     },
@@ -361,8 +357,8 @@ const createStyles = (colors, isDark) =>
       backgroundColor: colors.contactsAddBtnBg,
       borderWidth: colors.contactsAddBtnBorderWidth,
       borderColor: colors.contactsAddBtnBorder,
-      height: 52,
-      borderRadius: 16,
+      height: layout.controlHeight,
+      borderRadius: layout.radii.control,
       alignItems: "center",
       justifyContent: "center",
       marginTop: 6,
@@ -403,7 +399,7 @@ const createStyles = (colors, isDark) =>
       backgroundColor: colors.contactCardBg,
       borderWidth: 1,
       borderColor: colors.contactCardBorder,
-      borderRadius: 14,
+      borderRadius: layout.radii.card,
       paddingVertical: 12,
       paddingHorizontal: 14,
       marginBottom: 10,

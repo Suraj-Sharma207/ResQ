@@ -4,7 +4,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
-  Modal,
+  NativeModules,
   Platform,
   ScrollView,
   StyleSheet,
@@ -12,11 +12,12 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 
 import {
@@ -24,42 +25,64 @@ import {
   getLocalProfile,
   saveLocalProfile,
 } from "../../services/storageService";
-import { useAppTheme } from "../../constants/theme";
+import { layout, useAppTheme } from "../../constants/theme";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+const MAX_NAME_LENGTH = 50;
+const MAX_PHONE_INPUT_LENGTH = 14; // e.g. "+91 9876543210"
+const MAX_ADDRESS_LENGTH = 150;
+const MAX_ALLERGIES_LENGTH = 120;
+const MAX_NOTE_LENGTH = 300;
+const NAME_REGEX = /^[A-Za-z\s.'-]+$/;
+const PHONE_REGEX = /^(\+91)?\d{10}$/;
+
+const sanitizePhoneInput = (text) => {
+  const cleaned = text.replace(/[^\d+\s-]/g, "");
+  // Keep only a single leading '+' if present.
+  if (cleaned.startsWith("+")) {
+    return "+" + cleaned.slice(1).replace(/\+/g, "");
+  }
+  return cleaned.replace(/\+/g, "");
+};
+
+const normalizePhone = (trimmedPhone) => {
+  const compact = trimmedPhone.replace(/[\s-]/g, "");
+  if (compact.startsWith("+91")) {
+    return `+91 ${compact.slice(3)}`;
+  }
+  return compact;
+};
+
+const EMPTY_PROFILE = {
+  name: "ResQ User",
+  phone: "",
+  address: "",
+  bloodGroup: "",
+  allergies: "",
+  note: "",
+  photo: "",
+};
 
 export default function Profile() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const headerTopPadding = Math.max(
+    insets.top + layout.headerTopOffset,
+    Math.round(screenHeight * layout.topMarginRatio)
+  );
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const router = useRouter();
-  const [contacts, setContacts] = useState([]);
-  const [userData, setUserData] = useState({
-    name: "ResQ User",
-    phone: "",
-    address: "",
-    bloodGroup: "",
-    allergies: "",
-    note: "",
-    photo: "",
-  });
+  const { emergency } = useLocalSearchParams();
 
-  // Modal State: null | "parents" | "medical" | "emergency"
-  const [activeModal, setActiveModal] = useState(null);
+  const [contacts, setContacts] = useState([]);
+  const [userData, setUserData] = useState(EMPTY_PROFILE);
+  const [draft, setDraft] = useState(EMPTY_PROFILE);
+  const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-
-  // Section 1: Parents Details Form State
-  const [parentPhone, setParentPhone] = useState("");
-  const [parentAddress, setParentAddress] = useState("");
-
-  // Section 2: Medical Info Form State
-  const [medicalBloodGroup, setMedicalBloodGroup] = useState("");
-  const [medicalAllergies, setMedicalAllergies] = useState("");
-  const [medicalNote, setMedicalNote] = useState("");
-
-  // Section 3: Emergency Network / Profile Identity Form State
-  const [profileName, setProfileName] = useState("");
-  const [profilePhoto, setProfilePhoto] = useState("");
+  const [errorField, setErrorField] = useState(null);
+  const [focusedField, setFocusedField] = useState(null);
 
   // Reload profile and contacts whenever the screen comes into focus
   useFocusEffect(
@@ -67,139 +90,168 @@ export default function Profile() {
       const fetchData = async () => {
         const localProfile = await getLocalProfile();
         if (localProfile) {
-          setUserData(localProfile);
+          const normalized = { ...EMPTY_PROFILE, ...localProfile };
+          setUserData(normalized);
+          setDraft(normalized);
         }
         const localContacts = await getLocalContacts();
         setContacts(localContacts || []);
       };
 
       fetchData();
-    }, [])
+
+      if (emergency === "true") {
+        return () => {
+          if (Platform.OS === "android") {
+            const setMode = NativeModules.CrashSensor?.setCrashAlertMode;
+            if (typeof setMode === "function") {
+              try {
+                setMode(false);
+              } catch (err) {
+                console.warn("Failed to clear crash alert mode:", err);
+              }
+            }
+          }
+          router.setParams({ emergency: undefined });
+        };
+      }
+
+      return undefined;
+    }, [emergency, router])
   );
 
-  // --- MODAL OPEN HANDLERS (Pre-fill with existing values) ---
-  const openParentsModal = () => {
-    setParentPhone(userData.phone || "");
-    setParentAddress(userData.address || "");
+  const enterEditMode = () => {
+    setDraft({
+      name: userData.name || "ResQ User",
+      phone: userData.phone || "",
+      address: userData.address || "",
+      bloodGroup: userData.bloodGroup || "",
+      allergies: userData.allergies || "",
+      note: userData.note || "",
+      photo: userData.photo || "",
+    });
     setErrorMessage("");
-    setActiveModal("parents");
+    setErrorField(null);
+    setFocusedField(null);
+    setIsEditing(true);
   };
 
-  const openMedicalModal = () => {
-    setMedicalBloodGroup(userData.bloodGroup || "");
-    setMedicalAllergies(userData.allergies || "");
-    setMedicalNote(userData.note || "");
-    setErrorMessage("");
-    setActiveModal("medical");
-  };
-
-  const openEmergencyModal = () => {
-    setProfileName(userData.name || "ResQ User");
-    setProfilePhoto(userData.photo || "");
-    setErrorMessage("");
-    setActiveModal("emergency");
-  };
-
-  const closeModal = () => {
+  const handleCancel = () => {
     if (isSaving) return;
-    setActiveModal(null);
+    setDraft({ ...EMPTY_PROFILE, ...userData });
     setErrorMessage("");
+    setErrorField(null);
+    setFocusedField(null);
+    setIsEditing(false);
   };
 
-  // --- SAVE HANDLERS (Independent, Atomic Read-Modify-Write) ---
+  const updateDraft = (field, value) => {
+    setDraft((prev) => ({ ...prev, [field]: value }));
+    if (errorMessage) {
+      setErrorMessage("");
+      setErrorField(null);
+    }
+  };
 
-  // 1. Parents Details Save
-  const handleSaveParents = async () => {
+  const setValidationError = (field, message) => {
+    setErrorField(field);
+    setErrorMessage(message);
+  };
+
+  const handleSave = async () => {
     if (isSaving) return;
 
-    const trimmedPhone = parentPhone.trim();
-    const trimmedAddress = parentAddress.trim();
+    const trimmedName = (draft.name || "").trim();
+    const trimmedPhone = (draft.phone || "").trim();
+    const trimmedAddress = (draft.address || "").trim();
+    const trimmedBloodGroup = (draft.bloodGroup || "").trim();
+    const trimmedAllergies = (draft.allergies || "").trim();
+    const trimmedNote = (draft.note || "").trim();
 
+    if (!trimmedName) {
+      setValidationError("name", "Please enter your name.");
+      return;
+    }
+    if (trimmedName.length < 2) {
+      setValidationError("name", "Name must be at least 2 characters.");
+      return;
+    }
+    if (trimmedName.length > MAX_NAME_LENGTH) {
+      setValidationError("name", `Name must be ${MAX_NAME_LENGTH} characters or fewer.`);
+      return;
+    }
+    if (!NAME_REGEX.test(trimmedName)) {
+      setValidationError("name", "Name can only contain letters, spaces, dots, hyphens, and apostrophes.");
+      return;
+    }
+
+    let formattedPhone = "";
     if (trimmedPhone) {
-      const digits = trimmedPhone.replace(/\D/g, "");
-      if (digits.length < 7) {
-        setErrorMessage("Please enter a valid phone number (at least 7 digits).");
+      const compactPhone = trimmedPhone.replace(/[\s-]/g, "");
+      if (!PHONE_REGEX.test(compactPhone)) {
+        setValidationError("phone", "Phone number must be 10 digits (or +91 followed by 10 digits).");
+        return;
+      }
+      formattedPhone = normalizePhone(trimmedPhone);
+    }
+
+    if (trimmedAddress) {
+      if (trimmedAddress.length < 5) {
+        setValidationError("address", "Address must be at least 5 characters.");
+        return;
+      }
+      if (trimmedAddress.length > MAX_ADDRESS_LENGTH) {
+        setValidationError("address", `Address must be ${MAX_ADDRESS_LENGTH} characters or fewer.`);
         return;
       }
     }
 
-    setIsSaving(true);
-    setErrorMessage("");
-    try {
-      const current = (await getLocalProfile()) || {};
-      const updated = {
-        ...current,
-        phone: trimmedPhone,
-        address: trimmedAddress,
-      };
-      await saveLocalProfile(updated);
-      setUserData(updated);
-      setActiveModal(null);
-    } catch (e) {
-      console.error("Failed to save parents details", e);
-      setErrorMessage("Could not save changes. Please try again.");
-    } finally {
-      setIsSaving(false);
+    if (trimmedBloodGroup && !BLOOD_GROUPS.includes(trimmedBloodGroup)) {
+      setValidationError("bloodGroup", "Please select a valid blood group.");
+      return;
     }
-  };
 
-  // 2. Medical Info Save
-  const handleSaveMedical = async () => {
-    if (isSaving) return;
-
-    setIsSaving(true);
-    setErrorMessage("");
-    try {
-      const current = (await getLocalProfile()) || {};
-      const updated = {
-        ...current,
-        bloodGroup: medicalBloodGroup,
-        allergies: medicalAllergies.trim(),
-        note: medicalNote.trim(),
-      };
-      await saveLocalProfile(updated);
-      setUserData(updated);
-      setActiveModal(null);
-    } catch (e) {
-      console.error("Failed to save medical info", e);
-      setErrorMessage("Could not save changes. Please try again.");
-    } finally {
-      setIsSaving(false);
+    if (trimmedAllergies.length > MAX_ALLERGIES_LENGTH) {
+      setValidationError("allergies", `Allergies must be ${MAX_ALLERGIES_LENGTH} characters or fewer.`);
+      return;
     }
-  };
 
-  // 3. Emergency Profile Info Save
-  const handleSaveEmergency = async () => {
-    if (isSaving) return;
-
-    const trimmedName = profileName.trim();
-    if (!trimmedName) {
-      setErrorMessage("Please enter your name.");
+    if (trimmedNote.length > MAX_NOTE_LENGTH) {
+      setValidationError("note", `Notes must be ${MAX_NOTE_LENGTH} characters or fewer.`);
       return;
     }
 
     setIsSaving(true);
     setErrorMessage("");
+    setErrorField(null);
     try {
       const current = (await getLocalProfile()) || {};
       const updated = {
         ...current,
         name: trimmedName,
-        photo: profilePhoto,
+        photo: draft.photo || "",
+        phone: formattedPhone,
+        address: trimmedAddress,
+        bloodGroup: trimmedBloodGroup,
+        allergies: trimmedAllergies,
+        note: trimmedNote,
       };
       await saveLocalProfile(updated);
-      setUserData(updated);
-      setActiveModal(null);
+      const normalized = { ...EMPTY_PROFILE, ...updated };
+      setUserData(normalized);
+      setDraft(normalized);
+      setFocusedField(null);
+      setIsEditing(false);
     } catch (e) {
-      console.error("Failed to save emergency profile", e);
-      setErrorMessage("Could not save changes. Please try again.");
+      console.error("Failed to save profile", e);
+      setValidationError(null, "Could not save changes. Please try again.");
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Avatar Image Picker
   const pickPhoto = async () => {
+    if (!isEditing || isSaving) return;
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
@@ -218,13 +270,15 @@ export default function Profile() {
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setProfilePhoto(result.assets[0].uri);
+        updateDraft("photo", result.assets[0].uri);
       }
     } catch (err) {
       console.error("Error picking photo", err);
       Alert.alert("Error", "Could not select photo.");
     }
   };
+
+  const displayedPhoto = isEditing ? draft.photo : userData.photo;
 
   return (
     <LinearGradient colors={colors.profileGradient} style={styles.container}>
@@ -236,606 +290,384 @@ export default function Profile() {
         </>
       )}
 
-      <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
-        >
-          {/* Top Bar with Settings squircle button */}
-          <View style={styles.topBar}>
-            <TouchableOpacity
-              style={styles.settingsBtn}
-              onPress={openEmergencyModal}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="settings-sharp" size={19} color={colors.settingsBtnIcon} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Compact Profile Header */}
-          <View style={styles.header}>
-            <TouchableOpacity
-              style={styles.avatarContainer}
-              onPress={openEmergencyModal}
-              activeOpacity={0.85}
-            >
-              {userData.photo ? (
-                <Image source={{ uri: userData.photo }} style={styles.avatarImage} />
-              ) : (
-                <View style={styles.avatarPlaceholder}>
-                  <Ionicons name="person" size={36} color={colors.avatarIcon} />
-                </View>
-              )}
-            </TouchableOpacity>
-
-            <View style={styles.headerTextContainer}>
-              <Text style={styles.userName} numberOfLines={1}>
-                {userData.name || "ResQ User"}
-              </Text>
-              <Text style={styles.userSubtitle}>SAFETY PROFILE</Text>
-            </View>
-          </View>
-
-          {/* --- 1. PARENTS DETAILS CARD --- */}
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={styles.cardHeaderLeft}>
-                <View style={styles.headerIconBg}>
-                  <Ionicons name="people" size={18} color={colors.cardHeaderIcon} />
-                </View>
-                <Text style={styles.cardTitle}>Parents Details</Text>
-              </View>
-
-              <TouchableOpacity
-                style={styles.editPill}
-                onPress={openParentsModal}
-                activeOpacity={0.75}
-              >
-                <Ionicons
-                  name="pencil"
-                  size={12}
-                  color={colors.editPillIcon}
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={styles.editPillText}>Edit</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Phone item */}
-            <View style={styles.itemRow}>
-              <View style={styles.itemIconBg}>
-                <Ionicons name="call" size={15} color={colors.itemIcon} />
-              </View>
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemLabel}>Phone</Text>
-                <Text style={styles.itemValue}>{userData.phone || "Not set"}</Text>
-              </View>
-            </View>
-
-            <View style={styles.itemDivider} />
-
-            {/* Address item */}
-            <View style={styles.itemRow}>
-              <View style={styles.itemIconBg}>
-                <Ionicons name="location" size={15} color={colors.itemIcon} />
-              </View>
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemLabel}>Address</Text>
-                <Text style={styles.itemValue}>{userData.address || "Not set"}</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* --- 2. MEDICAL INFO CARD --- */}
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={styles.cardHeaderLeft}>
-                <View style={[styles.headerIconBg, { backgroundColor: colors.medicalHeaderIconBg }]}>
-                  <Ionicons name="medical" size={18} color={colors.medicalHeaderIcon} />
-                </View>
-                <Text style={styles.cardTitle}>Medical Info</Text>
-              </View>
-
-              <TouchableOpacity
-                style={styles.editPill}
-                onPress={openMedicalModal}
-                activeOpacity={0.75}
-              >
-                <Ionicons
-                  name="pencil"
-                  size={12}
-                  color={colors.editPillIcon}
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={styles.editPillText}>Edit</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Blood Group item */}
-            <View style={styles.itemRow}>
-              <View style={styles.itemIconBg}>
-                <Ionicons name="water" size={15} color={colors.itemIcon} />
-              </View>
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemLabel}>Blood Group</Text>
-                <Text
-                  style={[
-                    styles.itemValue,
-                    userData.bloodGroup ? styles.bloodGroupHighlight : null,
-                  ]}
-                >
-                  {userData.bloodGroup || "-"}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.itemDivider} />
-
-            {/* Allergies item */}
-            <View style={styles.itemRow}>
-              <View style={styles.itemIconBg}>
-                <Ionicons name="flower" size={15} color={colors.itemIcon} />
-              </View>
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemLabel}>Allergies</Text>
-                <Text style={styles.itemValue}>{userData.allergies || "None"}</Text>
-              </View>
-            </View>
-
-            <View style={styles.itemDivider} />
-
-            {/* Notes item */}
-            <View style={styles.itemRow}>
-              <View style={styles.itemIconBg}>
-                <Ionicons name="document-text" size={15} color={colors.itemIcon} />
-              </View>
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemLabel}>Notes</Text>
-                <Text style={styles.itemValue}>
-                  {userData.note || "No additional medical notes."}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* --- 3. EMERGENCY NETWORK CARD --- */}
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={styles.cardHeaderLeft}>
-                <View style={[styles.headerIconBg, { backgroundColor: colors.networkHeaderIconBg }]}>
-                  <Ionicons name="shield-checkmark" size={18} color={colors.networkHeaderIcon} />
-                </View>
-                <Text style={styles.cardTitle}>Emergency Network</Text>
-              </View>
-
-              <TouchableOpacity
-                style={styles.editPill}
-                onPress={openEmergencyModal}
-                activeOpacity={0.75}
-              >
-                <Ionicons
-                  name="pencil"
-                  size={12}
-                  color={colors.editPillIcon}
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={styles.editPillText}>Edit</Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.networkSubtitle}>
-              You have {contacts.length} trusted contact(s) active.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.manageBtn}
-              onPress={() => router.push("/myCircle")}
-              activeOpacity={0.85}
-            >
-              <Ionicons
-                name="people"
-                size={18}
-                color={colors.manageBtnText}
-                style={{ marginRight: 8 }}
-              />
-              <Text style={styles.manageBtnText}>Manage Contacts</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Bottom spacing to clear floating tab bar */}
-          <View style={{ height: 110 }} />
-        </ScrollView>
-      </SafeAreaView>
-
-      {/* =========================================================================
-          MODAL 1: EDIT PARENTS DETAILS
-         ========================================================================= */}
-      <Modal
-        visible={activeModal === "parents"}
-        animationType="slide"
-        transparent={true}
-        statusBarTranslucent={true}
-        onRequestClose={closeModal}
-      >
+      <SafeAreaView style={styles.safeArea} edges={["left", "right"]}>
         <KeyboardAvoidingView
+          style={styles.flex}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.modalOverlay}
         >
-          <TouchableOpacity
-            style={styles.modalBackdrop}
-            activeOpacity={1}
-            onPress={closeModal}
-          />
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeader}>
-              <View style={styles.modalHeaderTitleRow}>
-                <View style={styles.headerIconBg}>
-                  <Ionicons name="people" size={18} color={colors.cardHeaderIcon} />
-                </View>
-                <Text style={styles.modalTitle}>Edit Parents Details</Text>
-              </View>
-              <TouchableOpacity onPress={closeModal} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={22} color={colors.modalCloseIcon} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.modalScrollContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              <Text style={styles.inputLabel}>Parent Phone Number</Text>
-              <View style={styles.inputWrapper}>
-                <Ionicons
-                  name="call-outline"
-                  size={18}
-                  color={colors.modalInputIcon}
-                  style={styles.inputIcon}
-                />
-                <TextInput
-                  style={styles.textInput}
-                  value={parentPhone}
-                  onChangeText={(text) => {
-                    setParentPhone(text);
-                    if (errorMessage) setErrorMessage("");
-                  }}
-                  placeholder="+91 9876543210"
-                  placeholderTextColor={colors.modalPlaceholder}
-                  keyboardType="phone-pad"
-                />
-              </View>
-
-              <Text style={styles.inputLabel}>Parent / Emergency Address</Text>
-              <View style={styles.inputWrapper}>
-                <Ionicons
-                  name="location-outline"
-                  size={18}
-                  color={colors.modalInputIcon}
-                  style={styles.inputIcon}
-                />
-                <TextInput
-                  style={styles.textInput}
-                  value={parentAddress}
-                  onChangeText={(text) => {
-                    setParentAddress(text);
-                    if (errorMessage) setErrorMessage("");
-                  }}
-                  placeholder="e.g. 123 MG Road, Kolkata"
-                  placeholderTextColor={colors.modalPlaceholder}
-                />
-              </View>
-
-              {errorMessage ? (
-                <View style={styles.errorBanner}>
-                  <Ionicons name="alert-circle" size={16} color={colors.errorBannerText} />
-                  <Text style={styles.errorText}>{errorMessage}</Text>
-                </View>
-              ) : null}
-
-              <View style={styles.modalActionsRow}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingTop: headerTopPadding },
+            ]}
+          >
+            {/* Profile heading row with single header-level Edit / Cancel + Save */}
+            <View style={styles.header}>
+              <View style={styles.headerLeft}>
                 <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={closeModal}
+                  style={styles.avatarContainer}
+                  onPress={isEditing ? pickPhoto : enterEditMode}
+                  activeOpacity={0.85}
                   disabled={isSaving}
                 >
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.saveBtn, isSaving && styles.btnDisabled]}
-                  onPress={handleSaveParents}
-                  disabled={isSaving}
-                >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color={colors.saveBtnText} />
-                  ) : (
-                    <Text style={styles.saveBtnText}>Save Changes</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* =========================================================================
-          MODAL 2: EDIT MEDICAL INFO
-         ========================================================================= */}
-      <Modal
-        visible={activeModal === "medical"}
-        animationType="slide"
-        transparent={true}
-        statusBarTranslucent={true}
-        onRequestClose={closeModal}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableOpacity
-            style={styles.modalBackdrop}
-            activeOpacity={1}
-            onPress={closeModal}
-          />
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeader}>
-              <View style={styles.modalHeaderTitleRow}>
-                <View style={[styles.headerIconBg, { backgroundColor: colors.medicalHeaderIconBg }]}>
-                  <Ionicons name="medical" size={18} color={colors.medicalHeaderIcon} />
-                </View>
-                <Text style={styles.modalTitle}>Edit Medical Info</Text>
-              </View>
-              <TouchableOpacity onPress={closeModal} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={22} color={colors.modalCloseIcon} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.modalScrollContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              <Text style={styles.inputLabel}>Blood Group</Text>
-              <View style={styles.bloodGroupGrid}>
-                {BLOOD_GROUPS.map((bg) => {
-                  const isSelected = medicalBloodGroup === bg;
-                  return (
-                    <TouchableOpacity
-                      key={bg}
-                      style={[
-                        styles.bloodGroupChip,
-                        isSelected && styles.bloodGroupChipActive,
-                      ]}
-                      onPress={() => setMedicalBloodGroup(isSelected ? "" : bg)}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.bloodGroupChipText,
-                          isSelected && styles.bloodGroupChipTextActive,
-                        ]}
-                      >
-                        {bg}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.inputLabel}>Allergies</Text>
-              <View style={styles.inputWrapper}>
-                <Ionicons
-                  name="flower-outline"
-                  size={18}
-                  color={colors.modalInputIcon}
-                  style={styles.inputIcon}
-                />
-                <TextInput
-                  style={styles.textInput}
-                  value={medicalAllergies}
-                  onChangeText={(text) => {
-                    setMedicalAllergies(text);
-                    if (errorMessage) setErrorMessage("");
-                  }}
-                  placeholder="e.g. Peanuts, Penicillin, Dust (or None)"
-                  placeholderTextColor={colors.modalPlaceholder}
-                />
-              </View>
-
-              <Text style={styles.inputLabel}>Medical Notes / Conditions</Text>
-              <View
-                style={[
-                  styles.inputWrapper,
-                  { height: 80, alignItems: "flex-start", paddingTop: 10 },
-                ]}
-              >
-                <Ionicons
-                  name="document-text-outline"
-                  size={18}
-                  color={colors.modalInputIcon}
-                  style={styles.inputIcon}
-                />
-                <TextInput
-                  style={[
-                    styles.textInput,
-                    { height: "100%", textAlignVertical: "top" },
-                  ]}
-                  value={medicalNote}
-                  onChangeText={(text) => {
-                    setMedicalNote(text);
-                    if (errorMessage) setErrorMessage("");
-                  }}
-                  placeholder="e.g. Asthmatic, wears contact lenses..."
-                  placeholderTextColor={colors.modalPlaceholder}
-                  multiline={true}
-                />
-              </View>
-
-              {errorMessage ? (
-                <View style={styles.errorBanner}>
-                  <Ionicons name="alert-circle" size={16} color={colors.errorBannerText} />
-                  <Text style={styles.errorText}>{errorMessage}</Text>
-                </View>
-              ) : null}
-
-              <View style={styles.modalActionsRow}>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={closeModal}
-                  disabled={isSaving}
-                >
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.saveBtn, isSaving && styles.btnDisabled]}
-                  onPress={handleSaveMedical}
-                  disabled={isSaving}
-                >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color={colors.saveBtnText} />
-                  ) : (
-                    <Text style={styles.saveBtnText}>Save Changes</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* =========================================================================
-          MODAL 3: EDIT EMERGENCY PROFILE / USER IDENTITY
-         ========================================================================= */}
-      <Modal
-        visible={activeModal === "emergency"}
-        animationType="slide"
-        transparent={true}
-        statusBarTranslucent={true}
-        onRequestClose={closeModal}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableOpacity
-            style={styles.modalBackdrop}
-            activeOpacity={1}
-            onPress={closeModal}
-          />
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeader}>
-              <View style={styles.modalHeaderTitleRow}>
-                <View style={[styles.headerIconBg, { backgroundColor: colors.networkHeaderIconBg }]}>
-                  <Ionicons name="shield-checkmark" size={18} color={colors.networkHeaderIcon} />
-                </View>
-                <Text style={styles.modalTitle}>Edit Emergency Profile</Text>
-              </View>
-              <TouchableOpacity onPress={closeModal} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={22} color={colors.modalCloseIcon} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.modalScrollContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* Avatar Photo Picker */}
-              <View style={styles.avatarPickerSection}>
-                <TouchableOpacity
-                  style={styles.avatarPickerContainer}
-                  onPress={pickPhoto}
-                  activeOpacity={0.8}
-                >
-                  {profilePhoto ? (
+                  {displayedPhoto ? (
                     <Image
-                      source={{ uri: profilePhoto }}
-                      style={styles.avatarPickerImage}
+                      source={{ uri: displayedPhoto }}
+                      style={styles.avatarImage}
                     />
                   ) : (
-                    <View style={styles.avatarPickerPlaceholder}>
-                      <Ionicons name="person" size={38} color={colors.avatarIcon} />
+                    <View style={styles.avatarPlaceholder}>
+                      <Ionicons name="person" size={28} color={colors.avatarIcon} />
                     </View>
                   )}
-                  <View style={styles.cameraIconBadge}>
-                    <Ionicons name="camera" size={13} color={colors.avatarIcon} />
-                  </View>
-                </TouchableOpacity>
-
-                <View style={styles.avatarPickerActions}>
-                  <TouchableOpacity
-                    onPress={pickPhoto}
-                    style={styles.changePhotoBtn}
-                  >
-                    <Text style={styles.changePhotoText}>Change Photo</Text>
-                  </TouchableOpacity>
-                  {profilePhoto ? (
-                    <TouchableOpacity
-                      onPress={() => setProfilePhoto("")}
-                      style={styles.removePhotoBtn}
-                    >
-                      <Text style={styles.removePhotoText}>Remove</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              </View>
-
-              <Text style={styles.inputLabel}>Full Name</Text>
-              <View style={styles.inputWrapper}>
-                <Ionicons
-                  name="person-outline"
-                  size={18}
-                  color={colors.modalInputIcon}
-                  style={styles.inputIcon}
-                />
-                <TextInput
-                  style={styles.textInput}
-                  value={profileName}
-                  onChangeText={(text) => {
-                    setProfileName(text);
-                    if (errorMessage) setErrorMessage("");
-                  }}
-                  placeholder="ResQ User"
-                  placeholderTextColor={colors.modalPlaceholder}
-                />
-              </View>
-
-              {errorMessage ? (
-                <View style={styles.errorBanner}>
-                  <Ionicons name="alert-circle" size={16} color={colors.errorBannerText} />
-                  <Text style={styles.errorText}>{errorMessage}</Text>
-                </View>
-              ) : null}
-
-              <View style={styles.modalActionsRow}>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={closeModal}
-                  disabled={isSaving}
-                >
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.saveBtn, isSaving && styles.btnDisabled]}
-                  onPress={handleSaveEmergency}
-                  disabled={isSaving}
-                >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color={colors.saveBtnText} />
-                  ) : (
-                    <Text style={styles.saveBtnText}>Save Changes</Text>
+                  {isEditing && (
+                    <View style={styles.cameraIconBadge}>
+                      <Ionicons name="camera" size={12} color={colors.avatarIcon} />
+                    </View>
                   )}
                 </TouchableOpacity>
+
+                <View style={styles.headerTextContainer}>
+                  {isEditing ? (
+                    <TextInput
+                      style={[
+                        styles.nameInput,
+                        focusedField === "name" && styles.inputFocused,
+                        errorField === "name" && styles.inputError,
+                      ]}
+                      value={draft.name}
+                      onChangeText={(text) => updateDraft("name", text)}
+                      onFocus={() => setFocusedField("name")}
+                      onBlur={() => setFocusedField(null)}
+                      placeholder="ResQ User"
+                      placeholderTextColor={colors.textMuted}
+                      maxLength={MAX_NAME_LENGTH}
+                      editable={!isSaving}
+                    />
+                  ) : (
+                    <Text style={styles.userName} numberOfLines={1}>
+                      {userData.name || "ResQ User"}
+                    </Text>
+                  )}
+                  <Text style={styles.userSubtitle}>Safety profile</Text>
+                </View>
               </View>
-            </ScrollView>
-          </View>
+
+              {isEditing ? (
+                <View style={styles.headerActions}>
+                  <TouchableOpacity
+                    style={styles.cancelAction}
+                    onPress={handleCancel}
+                    disabled={isSaving}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.cancelActionText}>Cancel</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.saveAction, isSaving && styles.btnDisabled]}
+                    onPress={handleSave}
+                    disabled={isSaving}
+                    activeOpacity={0.82}
+                  >
+                    {isSaving ? (
+                      <ActivityIndicator size="small" color={colors.textPrimary} />
+                    ) : (
+                      <Text style={styles.saveActionText}>Save</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={styles.editPill}
+                  onPress={enterEditMode}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.editPillText}>Edit</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Photo helper actions while editing */}
+            {isEditing && (
+              <View style={styles.photoActionsRow}>
+                <TouchableOpacity onPress={pickPhoto} disabled={isSaving}>
+                  <Text style={styles.changePhotoText}>Change photo</Text>
+                </TouchableOpacity>
+                {draft.photo ? (
+                  <TouchableOpacity
+                    onPress={() => updateDraft("photo", "")}
+                    disabled={isSaving}
+                  >
+                    <Text style={styles.removePhotoText}>Remove photo</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            )}
+
+            {/* Inline validation error banner */}
+            {isEditing && errorMessage ? (
+              <View style={styles.errorBanner}>
+                <Ionicons name="alert-circle" size={16} color={colors.errorBannerText} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : null}
+
+            {/* --- 1. PARENTS DETAILS CARD --- */}
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <View style={styles.cardHeaderLeft}>
+                  <View style={styles.headerIconBg}>
+                    <Ionicons name="people" size={18} color={colors.cardHeaderIcon} />
+                  </View>
+                  <Text style={styles.cardTitle}>Parents Details</Text>
+                </View>
+              </View>
+
+              {/* Phone */}
+              <View style={styles.itemRow}>
+                <View style={styles.itemIconBg}>
+                  <Ionicons name="call" size={15} color={colors.itemIcon} />
+                </View>
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemLabel}>Phone</Text>
+                  {isEditing ? (
+                    <TextInput
+                      style={[
+                        styles.inlineInput,
+                        focusedField === "phone" && styles.inputFocused,
+                        errorField === "phone" && styles.inputError,
+                      ]}
+                      value={draft.phone}
+                      onChangeText={(text) => updateDraft("phone", sanitizePhoneInput(text))}
+                      onFocus={() => setFocusedField("phone")}
+                      onBlur={() => setFocusedField(null)}
+                      placeholder="+91 9876543210"
+                      placeholderTextColor={colors.textMuted}
+                      keyboardType="phone-pad"
+                      maxLength={MAX_PHONE_INPUT_LENGTH}
+                      editable={!isSaving}
+                    />
+                  ) : (
+                    <Text style={styles.itemValue}>{userData.phone || "Not set"}</Text>
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.itemDivider} />
+
+              {/* Address */}
+              <View style={styles.itemRow}>
+                <View style={styles.itemIconBg}>
+                  <Ionicons name="location" size={15} color={colors.itemIcon} />
+                </View>
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemLabel}>Address</Text>
+                  {isEditing ? (
+                    <TextInput
+                      style={[
+                        styles.inlineInput,
+                        focusedField === "address" && styles.inputFocused,
+                        errorField === "address" && styles.inputError,
+                      ]}
+                      value={draft.address}
+                      onChangeText={(text) => updateDraft("address", text)}
+                      onFocus={() => setFocusedField("address")}
+                      onBlur={() => setFocusedField(null)}
+                      placeholder="e.g. 123 MG Road, Kolkata"
+                      placeholderTextColor={colors.textMuted}
+                      maxLength={MAX_ADDRESS_LENGTH}
+                      editable={!isSaving}
+                    />
+                  ) : (
+                    <Text style={styles.itemValue}>{userData.address || "Not set"}</Text>
+                  )}
+                </View>
+              </View>
+            </View>
+
+            {/* --- 2. MEDICAL INFO CARD --- */}
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <View style={styles.cardHeaderLeft}>
+                  <View
+                    style={[
+                      styles.headerIconBg,
+                      { backgroundColor: colors.medicalHeaderIconBg },
+                    ]}
+                  >
+                    <Ionicons
+                      name="medical"
+                      size={18}
+                      color={colors.medicalHeaderIcon}
+                    />
+                  </View>
+                  <Text style={styles.cardTitle}>Medical Info</Text>
+                </View>
+              </View>
+
+              {/* Blood Group */}
+              <View style={styles.itemRowTop}>
+                <View style={[styles.itemIconBg, styles.itemIconTop]}>
+                  <Ionicons name="water" size={15} color={colors.itemIcon} />
+                </View>
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemLabel}>Blood Group</Text>
+                  {isEditing ? (
+                    <View style={styles.bloodGroupGrid}>
+                      {BLOOD_GROUPS.map((bg) => {
+                        const isSelected = draft.bloodGroup === bg;
+                        return (
+                          <TouchableOpacity
+                            key={bg}
+                            style={[
+                              styles.bloodGroupChip,
+                              isSelected && styles.bloodGroupChipActive,
+                            ]}
+                            onPress={() =>
+                              updateDraft("bloodGroup", isSelected ? "" : bg)
+                            }
+                            activeOpacity={0.75}
+                            disabled={isSaving}
+                          >
+                            <Text
+                              style={[
+                                styles.bloodGroupChipText,
+                                isSelected && styles.bloodGroupChipTextActive,
+                              ]}
+                            >
+                              {bg}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.itemValue,
+                        userData.bloodGroup ? styles.bloodGroupHighlight : null,
+                      ]}
+                    >
+                      {userData.bloodGroup || "-"}
+                    </Text>
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.itemDivider} />
+
+              {/* Allergies */}
+              <View style={styles.itemRow}>
+                <View style={styles.itemIconBg}>
+                  <Ionicons name="flower" size={15} color={colors.itemIcon} />
+                </View>
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemLabel}>Allergies</Text>
+                  {isEditing ? (
+                    <TextInput
+                      style={[
+                        styles.inlineInput,
+                        focusedField === "allergies" && styles.inputFocused,
+                        errorField === "allergies" && styles.inputError,
+                      ]}
+                      value={draft.allergies}
+                      onChangeText={(text) => updateDraft("allergies", text)}
+                      onFocus={() => setFocusedField("allergies")}
+                      onBlur={() => setFocusedField(null)}
+                      placeholder="e.g. Peanuts, Penicillin (or None)"
+                      placeholderTextColor={colors.textMuted}
+                      maxLength={MAX_ALLERGIES_LENGTH}
+                      editable={!isSaving}
+                    />
+                  ) : (
+                    <Text style={styles.itemValue}>
+                      {userData.allergies || "None"}
+                    </Text>
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.itemDivider} />
+
+              {/* Notes */}
+              <View style={styles.itemRowTop}>
+                <View style={[styles.itemIconBg, styles.itemIconTop]}>
+                  <Ionicons name="document-text" size={15} color={colors.itemIcon} />
+                </View>
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemLabel}>Notes</Text>
+                  {isEditing ? (
+                    <TextInput
+                      style={[
+                        styles.inlineInput,
+                        styles.multilineInput,
+                        focusedField === "note" && styles.inputFocused,
+                        errorField === "note" && styles.inputError,
+                      ]}
+                      value={draft.note}
+                      onChangeText={(text) => updateDraft("note", text)}
+                      onFocus={() => setFocusedField("note")}
+                      onBlur={() => setFocusedField(null)}
+                      placeholder="e.g. Asthmatic, wears contact lenses..."
+                      placeholderTextColor={colors.textMuted}
+                      multiline={true}
+                      textAlignVertical="top"
+                      maxLength={MAX_NOTE_LENGTH}
+                      editable={!isSaving}
+                    />
+                  ) : (
+                    <Text style={styles.itemValue}>
+                      {userData.note || "No additional medical notes."}
+                    </Text>
+                  )}
+                </View>
+              </View>
+            </View>
+
+            {/* --- 3. EMERGENCY NETWORK CARD (always read-only) --- */}
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <View style={styles.cardHeaderLeft}>
+                  <View
+                    style={[
+                      styles.headerIconBg,
+                      { backgroundColor: colors.networkHeaderIconBg },
+                    ]}
+                  >
+                    <Ionicons
+                      name="shield-checkmark"
+                      size={18}
+                      color={colors.networkHeaderIcon}
+                    />
+                  </View>
+                  <Text style={styles.cardTitle}>Emergency Network</Text>
+                </View>
+              </View>
+
+              <Text style={styles.networkSubtitle}>
+                You have {contacts.length} trusted contact(s) active.
+              </Text>
+
+              <TouchableOpacity
+                style={styles.manageBtn}
+                onPress={() => router.push("/myCircle")}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name="people"
+                  size={18}
+                  color={colors.manageBtnText}
+                  style={{ marginRight: 8 }}
+                />
+                <Text style={styles.manageBtnText}>Manage Contacts</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
         </KeyboardAvoidingView>
-      </Modal>
+      </SafeAreaView>
     </LinearGradient>
   );
 }
@@ -845,12 +677,15 @@ const createStyles = (colors, isDark) =>
     container: {
       flex: 1,
     },
+    flex: {
+      flex: 1,
+    },
     safeArea: {
       flex: 1,
     },
     scrollContent: {
-      paddingHorizontal: 20,
-      paddingTop: 8,
+      paddingHorizontal: layout.gutter,
+      paddingBottom: 160,
     },
 
     // Subtle ambient watermark rings
@@ -875,85 +710,173 @@ const createStyles = (colors, isDark) =>
       borderColor: colors.profileDecorBorderBottom,
     },
 
-    // Top Bar & Settings
-    topBar: {
-      flexDirection: "row",
-      justifyContent: "flex-end",
-      alignItems: "center",
-      marginBottom: 10,
-    },
-    settingsBtn: {
-      width: 38,
-      height: 38,
-      borderRadius: 12,
-      backgroundColor: colors.settingsBtnBg,
-      borderWidth: colors.settingsBtnBorderWidth,
-      borderColor: colors.settingsBtnBorder,
-      alignItems: "center",
-      justifyContent: "center",
-      shadowColor: colors.shadowColor,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: colors.settingsShadowOpacity,
-      shadowRadius: 5,
-      elevation: isDark ? 0 : 2,
-    },
-
     // Profile Header
     header: {
       flexDirection: "row",
       alignItems: "center",
+      justifyContent: "space-between",
       marginBottom: 20,
-      paddingHorizontal: 4,
+      gap: 12,
+    },
+    headerLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      flex: 1,
     },
     avatarContainer: {
-      width: 66,
-      height: 66,
-      borderRadius: 33,
+      width: 56,
+      height: 56,
+      borderRadius: 28,
       backgroundColor: colors.avatarBg,
-      borderWidth: isDark ? 1 : 2.5,
+      borderWidth: isDark ? 1 : 2,
       borderColor: colors.avatarBorder,
       alignItems: "center",
       justifyContent: "center",
-      overflow: "hidden",
-      shadowColor: colors.shadowColor,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: colors.avatarShadowOpacity,
-      shadowRadius: 6,
-      elevation: isDark ? 0 : 3,
+      position: "relative",
+      overflow: "visible",
     },
     avatarImage: {
       width: "100%",
       height: "100%",
+      borderRadius: 28,
     },
     avatarPlaceholder: {
       width: "100%",
       height: "100%",
+      borderRadius: 28,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.avatarBg,
     },
+    cameraIconBadge: {
+      position: "absolute",
+      bottom: -2,
+      right: -2,
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: colors.cameraBadgeBg,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 2,
+      borderColor: colors.cameraBadgeBorder,
+    },
     headerTextContainer: {
-      marginLeft: 16,
+      marginLeft: 14,
       flex: 1,
     },
     userName: {
-      fontSize: 24,
-      fontWeight: "800",
+      ...layout.typography.title,
       color: colors.profileNameText,
-      letterSpacing: 0.2,
+    },
+    nameInput: {
+      height: 40,
+      borderRadius: layout.radii.control,
+      borderWidth: 1,
+      borderColor: colors.modalInputBorder,
+      backgroundColor: colors.modalInputBg,
+      color: colors.itemValue,
+      fontSize: 16,
+      fontWeight: "600",
+      paddingHorizontal: 12,
+      marginBottom: 2,
     },
     userSubtitle: {
-      fontSize: 11,
-      fontWeight: "700",
+      ...layout.typography.subtitle,
       color: colors.profileSubtitleText,
-      letterSpacing: 1.6,
-      marginTop: 4,
+      marginTop: 2,
+    },
+
+    // Header-level Edit / Cancel + Save controls
+    editPill: {
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.editPillBg,
+      borderWidth: colors.editPillBorderWidth,
+      borderColor: colors.editPillBorder,
+      paddingHorizontal: 15,
+      paddingVertical: 7,
+      borderRadius: layout.radii.pill,
+    },
+    editPillText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.editPillText,
+    },
+    headerActions: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    cancelAction: {
+      paddingHorizontal: 8,
+      paddingVertical: 7,
+    },
+    cancelActionText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.profileSubtitleText,
+    },
+    saveAction: {
+      backgroundColor: colors.surfaceElevated,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: layout.radii.pill,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      minWidth: 62,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    saveActionText: {
+      fontSize: 13,
+      fontWeight: "700",
+      color: colors.textPrimary,
+    },
+    btnDisabled: {
+      opacity: 0.65,
+    },
+
+    photoActionsRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 16,
+      marginTop: -10,
+      marginBottom: 14,
+      paddingLeft: 70,
+    },
+    changePhotoText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.profileNameText,
+    },
+    removePhotoText: {
+      fontSize: 13,
+      fontWeight: "500",
+      color: colors.profileSubtitleText,
+    },
+
+    // Error Banner
+    errorBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.errorBannerBg,
+      paddingVertical: 9,
+      paddingHorizontal: 12,
+      borderRadius: layout.radii.control,
+      marginBottom: 14,
+    },
+    errorText: {
+      color: colors.errorBannerText,
+      fontSize: 13,
+      marginLeft: 6,
+      flex: 1,
     },
 
     // Cards
     card: {
       backgroundColor: colors.cardBg,
-      borderRadius: 20,
+      borderRadius: layout.radii.card,
       borderWidth: colors.cardBorderWidth,
       borderColor: colors.cardBorder,
       padding: 16,
@@ -989,27 +912,15 @@ const createStyles = (colors, isDark) =>
       color: colors.cardTitle,
     },
 
-    // Edit Pill
-    editPill: {
-      flexDirection: "row",
-      alignItems: "center",
-      backgroundColor: colors.editPillBg,
-      borderWidth: colors.editPillBorderWidth,
-      borderColor: colors.editPillBorder,
-      paddingHorizontal: 11,
-      paddingVertical: 5,
-      borderRadius: 14,
-    },
-    editPillText: {
-      fontSize: 12.5,
-      fontWeight: "600",
-      color: colors.editPillText,
-    },
-
     // Items inside card
     itemRow: {
       flexDirection: "row",
       alignItems: "center",
+      paddingVertical: 4,
+    },
+    itemRowTop: {
+      flexDirection: "row",
+      alignItems: "flex-start",
       paddingVertical: 4,
     },
     itemIconBg: {
@@ -1020,6 +931,9 @@ const createStyles = (colors, isDark) =>
       alignItems: "center",
       justifyContent: "center",
       marginRight: 12,
+    },
+    itemIconTop: {
+      marginTop: 4,
     },
     itemTextContainer: {
       flex: 1,
@@ -1042,8 +956,63 @@ const createStyles = (colors, isDark) =>
     itemDivider: {
       height: 1,
       backgroundColor: colors.itemDivider,
-      marginVertical: 8,
+      marginVertical: 10,
       marginLeft: 42,
+    },
+
+    // Inline inputs matching myCircle.jsx
+    inlineInput: {
+      height: layout.controlHeight,
+      backgroundColor: colors.modalInputBg,
+      borderWidth: 1,
+      borderColor: colors.modalInputBorder,
+      borderRadius: layout.radii.control,
+      paddingHorizontal: 12,
+      color: colors.itemValue,
+      fontSize: 14.5,
+      marginTop: 6,
+    },
+    multilineInput: {
+      height: 88,
+      paddingTop: 12,
+      paddingBottom: 12,
+    },
+    inputFocused: {
+      borderColor: colors.borderStrong,
+    },
+    inputError: {
+      borderColor: colors.errorBannerText,
+    },
+
+    // Blood Group Chips (shown while editing)
+    bloodGroupGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      marginTop: 8,
+    },
+    bloodGroupChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: layout.radii.control,
+      backgroundColor: colors.chipBg,
+      borderWidth: 1,
+      borderColor: colors.chipBorder,
+      minWidth: 46,
+      alignItems: "center",
+    },
+    bloodGroupChipActive: {
+      backgroundColor: colors.chipActiveBg,
+      borderColor: colors.chipActiveBorder,
+    },
+    bloodGroupChipText: {
+      fontSize: 13.5,
+      fontWeight: "600",
+      color: colors.chipText,
+    },
+    bloodGroupChipTextActive: {
+      color: colors.chipActiveText,
+      fontWeight: "700",
     },
 
     // Emergency Network Card specific
@@ -1057,8 +1026,8 @@ const createStyles = (colors, isDark) =>
       backgroundColor: colors.manageBtnBg,
       borderWidth: colors.manageBtnBorderWidth,
       borderColor: colors.manageBtnBorder,
-      height: 48,
-      borderRadius: 14,
+      height: layout.controlHeight,
+      borderRadius: layout.radii.control,
       flexDirection: "row",
       justifyContent: "center",
       alignItems: "center",
@@ -1072,249 +1041,5 @@ const createStyles = (colors, isDark) =>
       color: colors.manageBtnText,
       fontSize: 15,
       fontWeight: "700",
-    },
-
-    // --- MODAL & FORM STYLING ---
-    modalOverlay: {
-      flex: 1,
-      justifyContent: "flex-end",
-    },
-    modalBackdrop: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor: colors.modalBackdrop,
-    },
-    modalSheet: {
-      backgroundColor: colors.modalSheetBg,
-      borderTopWidth: colors.modalSheetBorderWidth,
-      borderLeftWidth: colors.modalSheetBorderWidth,
-      borderRightWidth: colors.modalSheetBorderWidth,
-      borderColor: colors.modalSheetBorder,
-      borderTopLeftRadius: 26,
-      borderTopRightRadius: 26,
-      paddingTop: 12,
-      paddingHorizontal: 20,
-      paddingBottom: Platform.OS === "ios" ? 36 : 24,
-      maxHeight: "85%",
-      shadowColor: colors.shadowColor,
-      shadowOffset: { width: 0, height: -3 },
-      shadowOpacity: isDark ? 0 : 0.1,
-      shadowRadius: 10,
-      elevation: isDark ? 0 : 8,
-    },
-    modalHandle: {
-      width: 38,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: colors.modalHandle,
-      alignSelf: "center",
-      marginBottom: 12,
-    },
-    modalHeader: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      paddingBottom: 12,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.modalHeaderBorder,
-      marginBottom: 14,
-    },
-    modalHeaderTitleRow: {
-      flexDirection: "row",
-      alignItems: "center",
-    },
-    modalTitle: {
-      fontSize: 17,
-      fontWeight: "700",
-      color: colors.cardTitle,
-    },
-    modalCloseBtn: {
-      padding: 4,
-    },
-    modalScrollContent: {
-      paddingBottom: 10,
-    },
-
-    // Form Fields
-    inputLabel: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colors.modalInputLabel,
-      marginBottom: 6,
-      marginTop: 10,
-    },
-    inputWrapper: {
-      flexDirection: "row",
-      alignItems: "center",
-      height: 48,
-      backgroundColor: colors.modalInputBg,
-      borderWidth: 1,
-      borderColor: colors.modalInputBorder,
-      borderRadius: 14,
-      paddingHorizontal: 12,
-    },
-    inputIcon: {
-      marginRight: 8,
-    },
-    textInput: {
-      flex: 1,
-      height: "100%",
-      fontSize: 14.5,
-      color: colors.itemValue,
-      paddingVertical: 0,
-    },
-
-    // Blood Group Chips
-    bloodGroupGrid: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 8,
-      marginBottom: 4,
-    },
-    bloodGroupChip: {
-      paddingHorizontal: 14,
-      paddingVertical: 9,
-      borderRadius: 12,
-      backgroundColor: colors.chipBg,
-      borderWidth: 1,
-      borderColor: colors.chipBorder,
-      minWidth: 50,
-      alignItems: "center",
-    },
-    bloodGroupChipActive: {
-      backgroundColor: colors.chipActiveBg,
-      borderColor: colors.chipActiveBorder,
-    },
-    bloodGroupChipText: {
-      fontSize: 14,
-      fontWeight: "600",
-      color: colors.chipText,
-    },
-    bloodGroupChipTextActive: {
-      color: colors.chipActiveText,
-      fontWeight: "700",
-    },
-
-    // Avatar Photo Picker inside Modal
-    avatarPickerSection: {
-      alignItems: "center",
-      marginVertical: 10,
-    },
-    avatarPickerContainer: {
-      width: 78,
-      height: 78,
-      borderRadius: 39,
-      backgroundColor: colors.avatarPickerBg,
-      position: "relative",
-      borderWidth: 2,
-      borderColor: colors.avatarPickerBorder,
-      overflow: "hidden",
-    },
-    avatarPickerImage: {
-      width: "100%",
-      height: "100%",
-    },
-    avatarPickerPlaceholder: {
-      width: "100%",
-      height: "100%",
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    cameraIconBadge: {
-      position: "absolute",
-      bottom: 2,
-      right: 2,
-      width: 24,
-      height: 24,
-      borderRadius: 12,
-      backgroundColor: colors.cameraBadgeBg,
-      alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 2,
-      borderColor: colors.cameraBadgeBorder,
-    },
-    avatarPickerActions: {
-      flexDirection: "row",
-      alignItems: "center",
-      marginTop: 8,
-      gap: 12,
-    },
-    changePhotoBtn: {
-      paddingVertical: 4,
-      paddingHorizontal: 10,
-    },
-    changePhotoText: {
-      fontSize: 13,
-      color: colors.changePhotoText,
-      fontWeight: "600",
-    },
-    removePhotoBtn: {
-      paddingVertical: 4,
-      paddingHorizontal: 8,
-    },
-    removePhotoText: {
-      fontSize: 13,
-      color: colors.removePhotoText,
-      fontWeight: "500",
-    },
-
-    // Error Banner
-    errorBanner: {
-      flexDirection: "row",
-      alignItems: "center",
-      backgroundColor: colors.errorBannerBg,
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderRadius: 10,
-      marginTop: 12,
-    },
-    errorText: {
-      color: colors.errorBannerText,
-      fontSize: 13,
-      marginLeft: 6,
-      flex: 1,
-    },
-
-    // Modal Action Buttons
-    modalActionsRow: {
-      flexDirection: "row",
-      gap: 12,
-      marginTop: 20,
-      marginBottom: 6,
-    },
-    cancelBtn: {
-      flex: 1,
-      height: 48,
-      borderRadius: 14,
-      backgroundColor: colors.cancelBtnBg,
-      borderWidth: colors.cancelBtnBorderWidth,
-      borderColor: colors.cancelBtnBorder,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    cancelBtnText: {
-      color: colors.cancelBtnText,
-      fontSize: 15,
-      fontWeight: "600",
-    },
-    saveBtn: {
-      flex: 1.3,
-      height: 48,
-      borderRadius: 14,
-      backgroundColor: colors.saveBtnBg,
-      alignItems: "center",
-      justifyContent: "center",
-      shadowColor: colors.saveBtnShadowColor,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: colors.saveBtnShadowOpacity,
-      shadowRadius: 5,
-      elevation: isDark ? 0 : 3,
-    },
-    saveBtnText: {
-      color: colors.saveBtnText,
-      fontSize: 15,
-      fontWeight: "700",
-    },
-    btnDisabled: {
-      opacity: 0.65,
     },
   });

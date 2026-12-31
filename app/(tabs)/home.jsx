@@ -4,6 +4,7 @@ import { useCallback, useState, useEffect, useMemo, useRef } from "react";
 import {
   Alert,
   Animated,
+  Easing,
   Linking,
   NativeModules,
   PermissionsAndroid,
@@ -12,9 +13,11 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import useLocation from "../../hooks/useLocation";
 import { getLocalContacts } from "../../services/storageService";
 import { 
@@ -24,11 +27,17 @@ import {
 } from "../../services/backgroundService";
 import useNativeShake from "../../hooks/useNativeShake";
 import UserGuideModal from "../../components/UserGuideModal";
-import { useAppTheme } from "../../constants/theme";
+import { layout, useAppTheme } from "../../constants/theme";
 
 
 export default function Home() {
-  const { colors } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const headerTopPadding = Math.max(
+    insets.top + layout.headerTopOffset,
+    Math.round(screenHeight * layout.topMarginRatio)
+  );
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [isOn, setIsOn] = useState(false);
   const { address, coords } = useLocation(isOn);
@@ -48,11 +57,9 @@ export default function Home() {
     contactsRef.current = contacts;
   }, [contacts]);
 
-  // 1 = expanded ("How it works ?"), 0 = collapsed ("?")
-  const guideCollapseAnim = useRef(new Animated.Value(1)).current;
-
   // Dynamic background color animation: transitions smoothly between myCircle coral (#ff7043) and active green (#39d12f)
   const bgAnim = useRef(new Animated.Value(0)).current;
+  const glowAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.timing(bgAnim, {
@@ -62,23 +69,43 @@ export default function Home() {
     }).start();
   }, [isOn]);
 
+  useEffect(() => {
+    if (!isDark || !isOn) {
+      glowAnim.stopAnimation();
+      glowAnim.setValue(0);
+      return undefined;
+    }
+
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowAnim, {
+          toValue: 1,
+          duration: 1400,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(glowAnim, {
+          toValue: 0,
+          duration: 1400,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    pulse.start();
+    return () => pulse.stop();
+  }, [glowAnim, isDark, isOn]);
+
+  const glowOpacity = glowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.04, 0.34],
+  });
+
   const dynamicBgColor = bgAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [colors.homeBgOff, colors.homeBgOn],
   });
-
-  useEffect(() => {
-    // Keep expanded for 3 seconds, then smoothly animate text into the ? button
-    const collapseTimer = setTimeout(() => {
-      Animated.timing(guideCollapseAnim, {
-        toValue: 0,
-        duration: 550,
-        useNativeDriver: false,
-      }).start();
-    }, 3000);
-
-    return () => clearTimeout(collapseTimer);
-  }, []);
 
   useEffect(() => {
     setupBackgroundService();
@@ -158,8 +185,34 @@ export default function Home() {
     }
   };
 
-  const openLockScreenAlertSettings = (needsFullScreenIntent, needsNotifications) => {
+  const checkOverlayPermission = async () => {
+    if (Platform.OS !== "android" || Platform.Version < 23) return true;
+    const canDraw = NativeModules.CrashSensor?.canDrawOverlays;
+    if (typeof canDraw !== "function") return true;
+
     try {
+      return Boolean(await canDraw());
+    } catch (err) {
+      console.warn("Overlay permission check failed:", err);
+      return false;
+    }
+  };
+
+  const openLockScreenAlertSettings = (
+    needsFullScreenIntent,
+    needsNotifications,
+    needsOverlay
+  ) => {
+    try {
+      if (
+        needsOverlay &&
+        !needsNotifications &&
+        !needsFullScreenIntent &&
+        typeof NativeModules.CrashSensor?.openOverlaySettings === "function"
+      ) {
+        NativeModules.CrashSensor.openOverlaySettings();
+        return;
+      }
       if (
         needsFullScreenIntent &&
         !needsNotifications &&
@@ -217,28 +270,34 @@ export default function Home() {
         return;
       }
 
-      // Non-blocking lock-screen alert checks for Android 13+ / 14+
+      // Non-blocking alert pop-up permission checks for Android
       const notificationsGranted = await requestNotificationPermission();
       const fullScreenIntentAllowed = await checkFullScreenIntentPermission();
+      const overlayAllowed = await checkOverlayPermission();
 
-      if (!notificationsGranted || !fullScreenIntentAllowed) {
+      if (!notificationsGranted || !fullScreenIntentAllowed || !overlayAllowed) {
         const missingParts = [];
         if (!notificationsGranted) missingParts.push("Notifications");
         if (!fullScreenIntentAllowed) missingParts.push("Full-screen alerts");
+        if (!overlayAllowed) missingParts.push("Display over other apps");
 
         Alert.alert(
-          "Lock-Screen Alerts Limited",
-          `SOS is enabled, but ${missingParts.join(" and ")} ${
+          "Alert Pop-Up Permissions Limited",
+          `SOS is enabled, but ${missingParts.join(", ")} ${
             missingParts.length === 1 ? "is" : "are"
           } disabled. Enable ${
             missingParts.length === 1 ? "it" : "them"
-          } in Settings so the crash countdown can appear over your lock screen.`,
+          } in Settings so the crash countdown can pop up immediately when locked or using another app.`,
           [
             { text: "Continue", style: "cancel" },
             {
               text: "Open Settings",
               onPress: () =>
-                openLockScreenAlertSettings(!fullScreenIntentAllowed, !notificationsGranted),
+                openLockScreenAlertSettings(
+                  !fullScreenIntentAllowed,
+                  !notificationsGranted,
+                  !overlayAllowed
+                ),
             },
           ]
         );
@@ -269,7 +328,7 @@ export default function Home() {
 
     console.log("Collision detected! Routing to Alert Screen for 30-sec countdown.");
 
-    router.replace("/alert");
+    router.push("/alert");
   }, isOn);
 
   const openMap = () => {
@@ -290,21 +349,6 @@ export default function Home() {
     return true;
   };
 
-  const animatedTextWidth = guideCollapseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 96],
-  });
-
-  const animatedTextOpacity = guideCollapseAnim.interpolate({
-    inputRange: [0, 0.3, 1],
-    outputRange: [0, 0, 1],
-  });
-
-  const animatedPaddingRight = guideCollapseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [6, 12],
-  });
-
   return (
     <Animated.View style={[styles.container, { backgroundColor: dynamicBgColor }]}>
       {/* Subtle background decorative watermark shapes matching myCircle */}
@@ -317,7 +361,12 @@ export default function Home() {
       )}
 
       {/* Location & Guide Header */}
-      <View style={styles.topSection}>
+      <View
+        style={[
+          styles.topSection,
+          { paddingTop: headerTopPadding },
+        ]}
+      >
         <TouchableOpacity style={styles.locationCard} onPress={openMap} activeOpacity={0.85}>
           <View style={styles.row}>
             <Ionicons
@@ -342,48 +391,58 @@ export default function Home() {
           <Ionicons name="navigate" size={18} color={colors.locationArrow} />
         </TouchableOpacity>
 
-        {/* Guide Button aligned perfectly to the right edge of locationCard */}
         <View style={styles.guideButtonContainer}>
           <TouchableOpacity
+            style={styles.guideButton}
             onPress={() => setGuideVisible(true)}
             activeOpacity={0.8}
+            accessibilityLabel="How ResQ works"
+            accessibilityRole="button"
           >
-            <Animated.View style={[styles.guideButton, { paddingRight: animatedPaddingRight }]}>
-              <Ionicons name="help-circle" size={20} color={colors.guideBtnIcon} />
-              <Animated.View
-                style={{
-                  width: animatedTextWidth,
-                  opacity: animatedTextOpacity,
-                  overflow: "hidden",
-                  justifyContent: "center",
-                }}
-              >
-                <Text style={styles.guideButtonText} numberOfLines={1}>
-                  How it works ?
-                </Text>
-              </Animated.View>
-            </Animated.View>
+            <Ionicons name="help-circle-outline" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
       </View>
 
       {/* SOS */}
       <View style={styles.centerSection}>
-        <TouchableOpacity onPress={toggleSOS}
-          style={styles.outerCircle}>
-          <View
-            style={[
-              styles.innerCircle,
-              {
-                backgroundColor: isOn ? colors.sosInnerOnBg : colors.sosInnerOffBg,
-                borderWidth: isOn ? colors.sosInnerOnBorderWidth : colors.sosInnerOffBorderWidth,
-                borderColor: isOn ? colors.sosInnerOnBorder : colors.sosInnerOffBorder,
-              },
-            ]}
-          >
-            <Text style={styles.buttonText}>{isOn ? "OFF" : "ON"}</Text>
-          </View>
-        </TouchableOpacity>
+        <View style={styles.sosAnchor}>
+          {isDark && (
+            <View style={styles.sosStatusWrapper}>
+              {isOn && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.sosStatusGlow, { opacity: glowOpacity }]}
+                />
+              )}
+              <View
+                style={[
+                  styles.sosStatusBox,
+                  isOn && styles.sosStatusBoxActive,
+                ]}
+              >
+                <Text style={styles.sosStatusText}>
+                  {isOn ? "SOS is On" : "SOS is Off"}
+                </Text>
+              </View>
+            </View>
+          )}
+          <TouchableOpacity onPress={toggleSOS}
+            style={styles.outerCircle}>
+            <View
+              style={[
+                styles.innerCircle,
+                {
+                  backgroundColor: isOn ? colors.sosInnerOnBg : colors.sosInnerOffBg,
+                  borderWidth: isOn ? colors.sosInnerOnBorderWidth : colors.sosInnerOffBorderWidth,
+                  borderColor: isOn ? colors.sosInnerOnBorder : colors.sosInnerOffBorder,
+                },
+              ]}
+            >
+              <Text style={styles.buttonText}>{isOn ? "OFF" : "ON"}</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <TouchableOpacity
@@ -442,46 +501,38 @@ const createStyles = (colors) =>
     },
 
     topSection: {
-      marginTop: 60,
-      alignItems: "center",
       width: "100%",
+      paddingHorizontal: layout.gutter,
     },
 
     locationCard: {
-      width: "90%",
+      width: "100%",
       backgroundColor: colors.locationCardBg,
-      borderRadius: 25,
+      borderRadius: layout.radii.card,
       borderWidth: colors.locationCardBorderWidth,
       borderColor: colors.locationCardBorder,
-      padding: 15,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
     },
 
     guideButtonContainer: {
-      width: "90%",
+      width: "100%",
       alignItems: "flex-end",
       marginTop: 8,
     },
 
     guideButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      backgroundColor: colors.guideBtnBg,
-      paddingLeft: 6,
-      paddingVertical: 6,
-      borderRadius: 20,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.surface,
       borderWidth: 1,
-      borderColor: colors.guideBtnBorder,
-    },
-
-    guideButtonText: {
-      color: colors.guideBtnText,
-      fontSize: 13,
-      fontWeight: "600",
-      marginLeft: 5,
-      width: 95,
+      borderColor: colors.border,
+      alignItems: "center",
+      justifyContent: "center",
     },
 
     row: {
@@ -502,6 +553,53 @@ const createStyles = (colors) =>
       flex: 1,
       justifyContent: "center",
       alignItems: "center",
+    },
+
+    sosAnchor: {
+      position: "relative",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    sosStatusWrapper: {
+      position: "absolute",
+      bottom: 250,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    sosStatusGlow: {
+      position: "absolute",
+      top: -5,
+      bottom: -5,
+      left: -5,
+      right: -5,
+      borderRadius: 15,
+      backgroundColor: colors.armed,
+      shadowColor: colors.armed,
+      shadowOffset: { width: 0, height: 0 },
+      shadowOpacity: 0.7,
+      shadowRadius: 16,
+    },
+
+    sosStatusBox: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+    },
+
+    sosStatusBoxActive: {
+      borderColor: colors.armed,
+    },
+
+    sosStatusText: {
+      fontSize: 13,
+      fontWeight: "600",
+      letterSpacing: 0.5,
+      color: colors.textMuted,
     },
 
     outerCircle: {
@@ -535,11 +633,10 @@ const createStyles = (colors) =>
       backgroundColor: colors.testBtnBg,
       borderWidth: colors.testBtnBorderWidth,
       borderColor: colors.testBtnBorder,
-      paddingVertical: 10,
-      paddingHorizontal: 20,
-      borderRadius: 10,
+      paddingVertical: 12,
+      paddingHorizontal: 22,
+      borderRadius: layout.radii.control,
       alignSelf: "center",
-      paddingBottom: 10,
     },
 
     testText: {

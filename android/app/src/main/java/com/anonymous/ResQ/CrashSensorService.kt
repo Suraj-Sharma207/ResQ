@@ -1,6 +1,7 @@
 package com.anonymous.ResQ
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -209,11 +210,25 @@ class CrashSensorService : Service(), SensorEventListener {
                         e.printStackTrace()
                     }
 
-                    // 4. Also call startActivity directly as immediate fallback
+                    // 4. Launch alert immediately when phone is unlocked/on
                     try {
-                        startActivity(fullScreenIntent)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            val options = ActivityOptions.makeBasic()
+                                .setPendingIntentBackgroundActivityStartMode(
+                                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                                )
+                                .toBundle()
+                            fullScreenPendingIntent.send(this, 0, null, null, null, null, options)
+                        } else {
+                            startActivity(fullScreenIntent)
+                        }
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        Log.w(TAG, "Direct PendingIntent launch failed, trying startActivity: ${e.message}")
+                        try {
+                            startActivity(fullScreenIntent)
+                        } catch (fallbackErr: Exception) {
+                            Log.w(TAG, "Fallback startActivity failed: ${fallbackErr.message}")
+                        }
                     }
 
                     // 5. Broadcast to React Native JS engine to route to /alert screen
