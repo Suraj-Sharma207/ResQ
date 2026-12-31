@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Modal,
   View,
@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAppTheme } from '../constants/theme';
 
 const USER_GUIDE_SEEN_KEY = '@resq_user_guide_seen';
 
@@ -32,6 +33,8 @@ const STEPS = [
 
 export default function UserGuideModal({ visible, onClose }) {
   const [dontShowAgain, setDontShowAgain] = useState(false);
+  const { colors, isDark } = useAppTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const handleClose = async () => {
     if (dontShowAgain) {
@@ -68,7 +71,7 @@ export default function UserGuideModal({ visible, onClose }) {
               accessibilityLabel="Close Safety Guide"
               accessibilityRole="button"
             >
-              <Ionicons name="close" size={18} color="#64748B" />
+              <Ionicons name="close" size={18} color={colors.guideCloseIcon} />
             </TouchableOpacity>
           </View>
 
@@ -80,7 +83,7 @@ export default function UserGuideModal({ visible, onClose }) {
           >
             {/* B. Minimal Privacy Banner */}
             <View style={styles.privacyBanner}>
-              <Ionicons name="lock-closed" size={14} color="#059669" style={styles.privacyIcon} />
+              <Ionicons name="lock-closed" size={14} color={colors.guidePrivacyIcon} style={styles.privacyIcon} />
               <View style={styles.privacyTextContainer}>
                 <Text style={styles.privacyHeading}>Your privacy matters</Text>
                 <Text style={styles.privacyText}>
@@ -125,9 +128,9 @@ export default function UserGuideModal({ visible, onClose }) {
               <Ionicons
                 name={dontShowAgain ? 'checkbox' : 'square-outline'}
                 size={17}
-                color={dontShowAgain ? '#FF6347' : '#94A3B8'}
+                color={dontShowAgain ? colors.guideCheckboxActive : colors.guideCheckboxInactive}
               />
-              <Text style={styles.checkboxLabel}>Don't show this guide on launch</Text>
+              <Text style={styles.checkboxLabel}>Don&apos;t show this guide on launch</Text>
             </TouchableOpacity>
           </ScrollView>
 
@@ -140,7 +143,7 @@ export default function UserGuideModal({ visible, onClose }) {
               accessibilityLabel="Got It, I'm Ready"
               accessibilityRole="button"
             >
-              <Text style={styles.ctaButtonText}>Got It, I'm Ready</Text>
+              <Text style={styles.ctaButtonText}>Got It, I&apos;m Ready</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -149,183 +152,190 @@ export default function UserGuideModal({ visible, onClose }) {
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 390,
-    maxHeight: '85%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 20,
-    elevation: 8,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  headerTextContainer: {
-    flex: 1,
-    paddingRight: 12,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0F172A',
-    letterSpacing: -0.3,
-  },
-  headerSubtitle: {
-    fontSize: 13,
-    color: '#64748B',
-    marginTop: 2,
-    lineHeight: 18,
-  },
-  closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  contentScroll: {
-    flexGrow: 0,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 8,
-  },
-  privacyBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#D1FAE5',
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 20,
-  },
-  privacyIcon: {
-    marginRight: 9,
-    marginTop: 1,
-  },
-  privacyTextContainer: {
-    flex: 1,
-  },
-  privacyHeading: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#065F46',
-    marginBottom: 2,
-    letterSpacing: -0.1,
-  },
-  privacyText: {
-    fontSize: 12,
-    color: '#047857',
-    lineHeight: 16,
-  },
-  timelineContainer: {
-    marginBottom: 6,
-  },
-  timelineRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    position: 'relative',
-  },
-  connectingLine: {
-    position: 'absolute',
-    left: 13,
-    top: 26,
-    bottom: 0,
-    width: 1.5,
-    backgroundColor: '#E2E8F0',
-  },
-  numberCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#FF6347',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-    zIndex: 1,
-  },
-  numberText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  stepContent: {
-    flex: 1,
-    paddingBottom: 22,
-  },
-  stepContentLast: {
-    paddingBottom: 8,
-  },
-  stepTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginBottom: 3,
-    letterSpacing: -0.2,
-    lineHeight: 20,
-    marginTop: 2,
-  },
-  stepDescription: {
-    fontSize: 13,
-    color: '#64748B',
-    lineHeight: 18,
-  },
-  checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-    marginBottom: 6,
-    paddingVertical: 6,
-  },
-  checkboxLabel: {
-    fontSize: 12.5,
-    color: '#64748B',
-    marginLeft: 8,
-  },
-  footer: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    backgroundColor: '#FFFFFF',
-  },
-  ctaButton: {
-    backgroundColor: '#FF6347',
-    borderRadius: 14,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ctaButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: 0.2,
-  },
-});
+const createStyles = (colors, isDark) =>
+  StyleSheet.create({
+    overlay: {
+      flex: 1,
+      backgroundColor: colors.guideOverlayBg,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+    },
+    modalCard: {
+      width: '100%',
+      maxWidth: 390,
+      maxHeight: '85%',
+      backgroundColor: colors.guideCardBg,
+      borderRadius: 20,
+      borderWidth: colors.guideCardBorderWidth,
+      borderColor: colors.guideCardBorder,
+      overflow: 'hidden',
+      shadowColor: colors.guideCardShadowColor,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: colors.guideCardShadowOpacity,
+      shadowRadius: 20,
+      elevation: isDark ? 0 : 8,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingTop: 18,
+      paddingBottom: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.guideHeaderBorder,
+    },
+    headerTextContainer: {
+      flex: 1,
+      paddingRight: 12,
+    },
+    headerTitle: {
+      fontSize: 18,
+      fontWeight: '700',
+      color: colors.guideTitle,
+      letterSpacing: -0.3,
+    },
+    headerSubtitle: {
+      fontSize: 13,
+      color: colors.guideSubtitle,
+      marginTop: 2,
+      lineHeight: 18,
+    },
+    closeButton: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: colors.guideCloseBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    contentScroll: {
+      flexGrow: 0,
+    },
+    scrollContent: {
+      paddingHorizontal: 20,
+      paddingTop: 16,
+      paddingBottom: 8,
+    },
+    privacyBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      backgroundColor: colors.guidePrivacyBg,
+      borderWidth: 1,
+      borderColor: colors.guidePrivacyBorder,
+      borderRadius: 10,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      marginBottom: 20,
+    },
+    privacyIcon: {
+      marginRight: 9,
+      marginTop: 1,
+    },
+    privacyTextContainer: {
+      flex: 1,
+    },
+    privacyHeading: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.guidePrivacyHeading,
+      marginBottom: 2,
+      letterSpacing: -0.1,
+    },
+    privacyText: {
+      fontSize: 12,
+      color: colors.guidePrivacyText,
+      lineHeight: 16,
+    },
+    timelineContainer: {
+      marginBottom: 6,
+    },
+    timelineRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      position: 'relative',
+    },
+    connectingLine: {
+      position: 'absolute',
+      left: 13,
+      top: 26,
+      bottom: 0,
+      width: 1.5,
+      backgroundColor: colors.guideLine,
+    },
+    numberCircle: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: colors.guideNumberBg,
+      borderWidth: colors.guideNumberBorderWidth,
+      borderColor: colors.guideNumberBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: 14,
+      zIndex: 1,
+    },
+    numberText: {
+      color: colors.guideNumberText,
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 0.5,
+    },
+    stepContent: {
+      flex: 1,
+      paddingBottom: 22,
+    },
+    stepContentLast: {
+      paddingBottom: 8,
+    },
+    stepTitle: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.guideStepTitle,
+      marginBottom: 3,
+      letterSpacing: -0.2,
+      lineHeight: 20,
+      marginTop: 2,
+    },
+    stepDescription: {
+      fontSize: 13,
+      color: colors.guideStepDesc,
+      lineHeight: 18,
+    },
+    checkboxRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: 6,
+      marginBottom: 6,
+      paddingVertical: 6,
+    },
+    checkboxLabel: {
+      fontSize: 12.5,
+      color: colors.guideCheckboxLabel,
+      marginLeft: 8,
+    },
+    footer: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 16,
+      borderTopWidth: 1,
+      borderTopColor: colors.guideFooterBorder,
+      backgroundColor: colors.guideFooterBg,
+    },
+    ctaButton: {
+      backgroundColor: colors.guideCtaBg,
+      borderRadius: 14,
+      borderWidth: colors.guideCtaBorderWidth,
+      borderColor: colors.guideCtaBorder,
+      height: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    ctaButtonText: {
+      color: colors.guideCtaText,
+      fontSize: 15,
+      fontWeight: '600',
+      letterSpacing: 0.2,
+    },
+  });

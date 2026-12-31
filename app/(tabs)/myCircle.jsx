@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -12,12 +12,19 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { getLocalContacts, saveLocalContacts } from "../../services/storageService";
+import { useAppTheme } from "../../constants/theme";
+
+const MAX_NAME_LENGTH = 50;
+const PHONE_DIGIT_COUNT = 10;
 
 export default function MyCircle() {
+  const { colors, isDark } = useAppTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [contacts, setContacts] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   // Load contacts when the screen opens
   useEffect(() => {
@@ -32,15 +39,34 @@ export default function MyCircle() {
 
   // --- 2. ADD CONTACT (Atomic Read-Modify-Write) ---
   const addContact = async () => {
-    if (!name.trim() || !phone.trim() || isProcessing) return;
+    if (isProcessing) return;
 
+    const trimmedName = name.trim();
+    const digitsOnly = phone.replace(/\D/g, "");
+
+    if (!trimmedName) {
+      setErrorMessage("Please enter a contact name.");
+      return;
+    }
+
+    if (trimmedName.length > MAX_NAME_LENGTH) {
+      setErrorMessage(`Name must be ${MAX_NAME_LENGTH} characters or fewer.`);
+      return;
+    }
+
+    if (digitsOnly.length !== PHONE_DIGIT_COUNT) {
+      setErrorMessage(`Phone number must be exactly ${PHONE_DIGIT_COUNT} digits.`);
+      return;
+    }
+
+    setErrorMessage("");
     setIsProcessing(true);
     try {
       const current = await getLocalContacts();
       const newContact = {
         id: Date.now().toString(),
-        name: name.trim(),
-        phone: phone.trim(),
+        name: trimmedName,
+        phone: digitsOnly,
       };
 
       const updated = [...current, newContact];
@@ -50,6 +76,7 @@ export default function MyCircle() {
       setPhone("");
     } catch (e) {
       console.error("Failed to add contact", e);
+      setErrorMessage("Could not save contact. Please try again.");
     } finally {
       setIsProcessing(false);
     }
@@ -75,9 +102,13 @@ export default function MyCircle() {
   return (
     <View style={styles.screen}>
       {/* Subtle background decorative shapes matching the reference */}
-      <View style={styles.decorCircleTop1} pointerEvents="none" />
-      <View style={styles.decorCircleTop2} pointerEvents="none" />
-      <View style={styles.decorCircleBottom} pointerEvents="none" />
+      {colors.showDecorativeCircles && (
+        <>
+          <View style={styles.decorCircleTop1} pointerEvents="none" />
+          <View style={styles.decorCircleTop2} pointerEvents="none" />
+          <View style={styles.decorCircleBottom} pointerEvents="none" />
+        </>
+      )}
 
       <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
         <KeyboardAvoidingView
@@ -98,14 +129,18 @@ export default function MyCircle() {
             {/* Name Input with icon and divider */}
             <View style={styles.inputRow}>
               <View style={styles.iconContainer}>
-                <Ionicons name="person-outline" size={20} color="#ffffff" />
+                <Ionicons name="person-outline" size={20} color={colors.contactsInputIcon} />
               </View>
               <View style={styles.divider} />
               <TextInput
                 placeholder="Name"
-                placeholderTextColor="rgba(255, 255, 255, 0.65)"
+                placeholderTextColor={colors.contactsPlaceholder}
                 value={name}
-                onChangeText={setName}
+                onChangeText={(text) => {
+                  setName(text);
+                  if (errorMessage) setErrorMessage("");
+                }}
+                maxLength={MAX_NAME_LENGTH}
                 style={styles.textInput}
                 editable={!isProcessing}
                 autoCapitalize="words"
@@ -115,19 +150,30 @@ export default function MyCircle() {
             {/* Phone Input with icon and divider */}
             <View style={styles.inputRow}>
               <View style={styles.iconContainer}>
-                <Ionicons name="call-outline" size={20} color="#ffffff" />
+                <Ionicons name="call-outline" size={20} color={colors.contactsInputIcon} />
               </View>
               <View style={styles.divider} />
               <TextInput
-                placeholder="Phone (+91...)"
-                placeholderTextColor="rgba(255, 255, 255, 0.65)"
+                placeholder="Phone (10 digits)"
+                placeholderTextColor={colors.contactsPlaceholder}
                 value={phone}
-                onChangeText={setPhone}
+                onChangeText={(text) => {
+                  setPhone(text.replace(/\D/g, "").slice(0, PHONE_DIGIT_COUNT));
+                  if (errorMessage) setErrorMessage("");
+                }}
+                maxLength={PHONE_DIGIT_COUNT}
                 style={styles.textInput}
-                keyboardType="phone-pad"
+                keyboardType="number-pad"
                 editable={!isProcessing}
               />
             </View>
+
+            {errorMessage ? (
+              <View style={styles.errorBanner}>
+                <Ionicons name="alert-circle" size={16} color={colors.errorBannerText} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : null}
 
             {/* Add Contact Button */}
             <TouchableOpacity
@@ -156,7 +202,7 @@ export default function MyCircle() {
                 renderItem={({ item }) => (
                   <View style={styles.contactCard}>
                     <View style={styles.avatarMini}>
-                      <Ionicons name="person" size={16} color="#ff7043" />
+                      <Ionicons name="person" size={16} color={colors.contactAvatarIcon} />
                     </View>
                     <View style={styles.contactInfo}>
                       <Text style={styles.contactName} numberOfLines={1}>
@@ -174,7 +220,7 @@ export default function MyCircle() {
                       <Ionicons
                         name="trash-outline"
                         size={17}
-                        color="rgba(255, 255, 255, 0.9)"
+                        color={colors.contactDeleteIcon}
                       />
                     </TouchableOpacity>
                   </View>
@@ -188,186 +234,205 @@ export default function MyCircle() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: "#ff7043", // Warm coral-orange matching the reference image
-  },
-  safeArea: {
-    flex: 1,
-  },
-  keyboardAvoid: {
-    flex: 1,
-    paddingHorizontal: 22,
-    paddingTop: 16,
-  },
+const createStyles = (colors, isDark) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.contactsBg,
+    },
+    safeArea: {
+      flex: 1,
+    },
+    keyboardAvoid: {
+      flex: 1,
+      paddingHorizontal: 22,
+      paddingTop: 16,
+    },
 
-  // Subtle background watermark shapes
-  decorCircleTop1: {
-    position: "absolute",
-    top: -70,
-    right: -70,
-    width: 250,
-    height: 250,
-    borderRadius: 125,
-    borderWidth: 32,
-    borderColor: "rgba(255, 255, 255, 0.07)",
-  },
-  decorCircleTop2: {
-    position: "absolute",
-    top: 75,
-    right: 45,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
-  },
-  decorCircleBottom: {
-    position: "absolute",
-    bottom: 80,
-    left: -80,
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    borderWidth: 28,
-    borderColor: "rgba(255, 255, 255, 0.06)",
-  },
+    // Subtle background watermark shapes
+    decorCircleTop1: {
+      position: "absolute",
+      top: -70,
+      right: -70,
+      width: 250,
+      height: 250,
+      borderRadius: 125,
+      borderWidth: 32,
+      borderColor: colors.decorCircleBorder1,
+    },
+    decorCircleTop2: {
+      position: "absolute",
+      top: 75,
+      right: 45,
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: colors.decorCircleFill2,
+    },
+    decorCircleBottom: {
+      position: "absolute",
+      bottom: 80,
+      left: -80,
+      width: 220,
+      height: 220,
+      borderRadius: 110,
+      borderWidth: 28,
+      borderColor: colors.decorCircleBorderBottom,
+    },
 
-  // Header styles
-  header: {
-    marginBottom: 24,
-  },
-  accentBar: {
-    width: 44,
-    height: 3.5,
-    borderRadius: 2,
-    backgroundColor: "#ffffff",
-    marginBottom: 12,
-    opacity: 0.95,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#ffffff",
-    letterSpacing: 0.2,
-    marginBottom: 6,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: "rgba(255, 255, 255, 0.88)",
-    fontWeight: "400",
-    lineHeight: 20,
-  },
+    // Header styles
+    header: {
+      marginBottom: 24,
+    },
+    accentBar: {
+      width: 44,
+      height: 3.5,
+      borderRadius: 2,
+      backgroundColor: colors.contactsAccentBar,
+      marginBottom: 12,
+      opacity: isDark ? 1 : 0.95,
+    },
+    title: {
+      fontSize: 28,
+      fontWeight: "700",
+      color: colors.contactsTitle,
+      letterSpacing: 0.2,
+      marginBottom: 6,
+    },
+    subtitle: {
+      fontSize: 14,
+      color: colors.contactsSubtitle,
+      fontWeight: "400",
+      lineHeight: 20,
+    },
 
-  // Form styles
-  formContainer: {
-    marginBottom: 20,
-  },
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    height: 52,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderWidth: 1.5,
-    borderColor: "rgba(255, 255, 255, 0.55)",
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    marginBottom: 14,
-  },
-  iconContainer: {
-    width: 26,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  divider: {
-    width: 1,
-    height: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.4)",
-    marginHorizontal: 10,
-  },
-  textInput: {
-    flex: 1,
-    height: "100%",
-    color: "#ffffff",
-    fontSize: 15,
-    paddingVertical: 0,
-  },
+    // Form styles
+    formContainer: {
+      marginBottom: 20,
+    },
+    inputRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      height: 52,
+      backgroundColor: colors.contactsInputBg,
+      borderWidth: isDark ? 1 : 1.5,
+      borderColor: colors.contactsInputBorder,
+      borderRadius: 16,
+      paddingHorizontal: 14,
+      marginBottom: 14,
+    },
+    iconContainer: {
+      width: 26,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    divider: {
+      width: 1,
+      height: 20,
+      backgroundColor: colors.contactsInputDivider,
+      marginHorizontal: 10,
+    },
+    textInput: {
+      flex: 1,
+      height: "100%",
+      color: colors.contactsInputText,
+      fontSize: 15,
+      paddingVertical: 0,
+    },
 
-  // Add Contact Button
-  addBtn: {
-    backgroundColor: "#ffffff",
-    height: 52,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 6,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  addBtnDisabled: {
-    opacity: 0.75,
-  },
-  addBtnText: {
-    color: "#262626",
-    fontSize: 15,
-    fontWeight: "700",
-    letterSpacing: 0.2,
-  },
+    errorBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.errorBannerBg,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      marginBottom: 10,
+    },
+    errorText: {
+      color: colors.errorBannerText,
+      fontSize: 13,
+      marginLeft: 6,
+      flex: 1,
+    },
 
-  // Contacts List Section
-  contactsSection: {
-    flex: 1,
-    marginTop: 10,
-  },
-  contactsSectionTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "rgba(255, 255, 255, 0.9)",
-    marginBottom: 10,
-    letterSpacing: 0.2,
-  },
-  listContent: {
-    paddingBottom: 110, // Prevents bottom floating tab bar from obscuring items
-  },
-  contactCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.28)",
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 10,
-  },
-  avatarMini: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#ffffff",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-  contactInfo: {
-    flex: 1,
-  },
-  contactName: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  contactPhone: {
-    color: "rgba(255, 255, 255, 0.8)",
-    fontSize: 13,
-    marginTop: 2,
-  },
-  deleteBtn: {
-    padding: 6,
-    borderRadius: 8,
-    backgroundColor: "rgba(0, 0, 0, 0.12)",
-  },
-});
+    // Add Contact Button
+    addBtn: {
+      backgroundColor: colors.contactsAddBtnBg,
+      borderWidth: colors.contactsAddBtnBorderWidth,
+      borderColor: colors.contactsAddBtnBorder,
+      height: 52,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 6,
+      shadowColor: colors.shadowColor,
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: colors.contactsAddBtnShadowOpacity,
+      shadowRadius: 6,
+      elevation: isDark ? 0 : 2,
+    },
+    addBtnDisabled: {
+      opacity: 0.75,
+    },
+    addBtnText: {
+      color: colors.contactsAddBtnText,
+      fontSize: 15,
+      fontWeight: "700",
+      letterSpacing: 0.2,
+    },
+
+    // Contacts List Section
+    contactsSection: {
+      flex: 1,
+      marginTop: 10,
+    },
+    contactsSectionTitle: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.contactsSectionTitle,
+      marginBottom: 10,
+      letterSpacing: 0.2,
+    },
+    listContent: {
+      paddingBottom: 110, // Prevents bottom floating tab bar from obscuring items
+    },
+    contactCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.contactCardBg,
+      borderWidth: 1,
+      borderColor: colors.contactCardBorder,
+      borderRadius: 14,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      marginBottom: 10,
+    },
+    avatarMini: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: colors.contactAvatarBg,
+      alignItems: "center",
+      justifyContent: "center",
+      marginRight: 12,
+    },
+    contactInfo: {
+      flex: 1,
+    },
+    contactName: {
+      color: colors.contactName,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    contactPhone: {
+      color: colors.contactPhone,
+      fontSize: 13,
+      marginTop: 2,
+    },
+    deleteBtn: {
+      padding: 6,
+      borderRadius: 8,
+      backgroundColor: colors.contactDeleteBg,
+    },
+  });

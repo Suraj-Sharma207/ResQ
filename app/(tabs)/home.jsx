@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, usePathname, useRouter } from "expo-router";
-import { useCallback, useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useMemo, useRef } from "react";
 import {
   Alert,
   Animated,
@@ -24,9 +24,12 @@ import {
 } from "../../services/backgroundService";
 import useNativeShake from "../../hooks/useNativeShake";
 import UserGuideModal from "../../components/UserGuideModal";
+import { useAppTheme } from "../../constants/theme";
 
 
 export default function Home() {
+  const { colors } = useAppTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [isOn, setIsOn] = useState(false);
   const { address, coords } = useLocation(isOn);
   const router = useRouter();
@@ -61,7 +64,7 @@ export default function Home() {
 
   const dynamicBgColor = bgAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ["#ff7043", "#39d12f"],
+    outputRange: [colors.homeBgOff, colors.homeBgOn],
   });
 
   useEffect(() => {
@@ -305,15 +308,23 @@ export default function Home() {
   return (
     <Animated.View style={[styles.container, { backgroundColor: dynamicBgColor }]}>
       {/* Subtle background decorative watermark shapes matching myCircle */}
-      <View style={styles.decorCircleTop1} pointerEvents="none" />
-      <View style={styles.decorCircleTop2} pointerEvents="none" />
-      <View style={styles.decorCircleBottom} pointerEvents="none" />
+      {colors.showDecorativeCircles && (
+        <>
+          <View style={styles.decorCircleTop1} pointerEvents="none" />
+          <View style={styles.decorCircleTop2} pointerEvents="none" />
+          <View style={styles.decorCircleBottom} pointerEvents="none" />
+        </>
+      )}
 
       {/* Location & Guide Header */}
       <View style={styles.topSection}>
         <TouchableOpacity style={styles.locationCard} onPress={openMap} activeOpacity={0.85}>
           <View style={styles.row}>
-            <Ionicons name="flash" size={18} color="#ff6b4a" />
+            <Ionicons
+              name="flash"
+              size={18}
+              color={isOn ? colors.locationBoltOn : colors.locationBoltOff}
+            />
 
             {/*FIXED CONTAINER */}
             <View style={styles.textContainer}>
@@ -328,7 +339,7 @@ export default function Home() {
             </View>
           </View>
 
-          <Ionicons name="navigate" size={18} color="#333" />
+          <Ionicons name="navigate" size={18} color={colors.locationArrow} />
         </TouchableOpacity>
 
         {/* Guide Button aligned perfectly to the right edge of locationCard */}
@@ -338,7 +349,7 @@ export default function Home() {
             activeOpacity={0.8}
           >
             <Animated.View style={[styles.guideButton, { paddingRight: animatedPaddingRight }]}>
-              <Ionicons name="help-circle" size={20} color="#fff" />
+              <Ionicons name="help-circle" size={20} color={colors.guideBtnIcon} />
               <Animated.View
                 style={{
                   width: animatedTextWidth,
@@ -360,7 +371,16 @@ export default function Home() {
       <View style={styles.centerSection}>
         <TouchableOpacity onPress={toggleSOS}
           style={styles.outerCircle}>
-          <View style={[styles.innerCircle, { backgroundColor: isOn ? "#39d12f" : "#ff6b4a" }]}>
+          <View
+            style={[
+              styles.innerCircle,
+              {
+                backgroundColor: isOn ? colors.sosInnerOnBg : colors.sosInnerOffBg,
+                borderWidth: isOn ? colors.sosInnerOnBorderWidth : colors.sosInnerOffBorderWidth,
+                borderColor: isOn ? colors.sosInnerOnBorder : colors.sosInnerOffBorder,
+              },
+            ]}
+          >
             <Text style={styles.buttonText}>{isOn ? "OFF" : "ON"}</Text>
           </View>
         </TouchableOpacity>
@@ -383,140 +403,147 @@ export default function Home() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingBottom: 100, // space for tab bar
-  },
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      paddingBottom: 100, // space for tab bar
+    },
 
-  // Subtle background watermark shapes (matching myCircle)
-  decorCircleTop1: {
-    position: "absolute",
-    top: -70,
-    right: -70,
-    width: 250,
-    height: 250,
-    borderRadius: 125,
-    borderWidth: 32,
-    borderColor: "rgba(255, 255, 255, 0.07)",
-  },
-  decorCircleTop2: {
-    position: "absolute",
-    top: 75,
-    right: 45,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
-  },
-  decorCircleBottom: {
-    position: "absolute",
-    bottom: 80,
-    left: -80,
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    borderWidth: 28,
-    borderColor: "rgba(255, 255, 255, 0.06)",
-  },
+    // Subtle background watermark shapes (matching myCircle)
+    decorCircleTop1: {
+      position: "absolute",
+      top: -70,
+      right: -70,
+      width: 250,
+      height: 250,
+      borderRadius: 125,
+      borderWidth: 32,
+      borderColor: colors.decorCircleBorder1,
+    },
+    decorCircleTop2: {
+      position: "absolute",
+      top: 75,
+      right: 45,
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: colors.decorCircleFill2,
+    },
+    decorCircleBottom: {
+      position: "absolute",
+      bottom: 80,
+      left: -80,
+      width: 220,
+      height: 220,
+      borderRadius: 110,
+      borderWidth: 28,
+      borderColor: colors.decorCircleBorderBottom,
+    },
 
-  topSection: {
-    marginTop: 60,
-    alignItems: "center",
-    width: "100%",
-  },
+    topSection: {
+      marginTop: 60,
+      alignItems: "center",
+      width: "100%",
+    },
 
-  locationCard: {
-    width: "90%",
-    backgroundColor: "#eee",
-    borderRadius: 25,
-    padding: 15,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
+    locationCard: {
+      width: "90%",
+      backgroundColor: colors.locationCardBg,
+      borderRadius: 25,
+      borderWidth: colors.locationCardBorderWidth,
+      borderColor: colors.locationCardBorder,
+      padding: 15,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
 
-  guideButtonContainer: {
-    width: "90%",
-    alignItems: "flex-end",
-    marginTop: 8,
-  },
+    guideButtonContainer: {
+      width: "90%",
+      alignItems: "flex-end",
+      marginTop: 8,
+    },
 
-  guideButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(0,0,0,0.18)",
-    paddingLeft: 6,
-    paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.35)",
-  },
+    guideButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.guideBtnBg,
+      paddingLeft: 6,
+      paddingVertical: 6,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: colors.guideBtnBorder,
+    },
 
-  guideButtonText: {
-    color: "#fff",
-    fontSize: 13,
-    fontWeight: "600",
-    marginLeft: 5,
-    width: 95,
-  },
+    guideButtonText: {
+      color: colors.guideBtnText,
+      fontSize: 13,
+      fontWeight: "600",
+      marginLeft: 5,
+      width: 95,
+    },
 
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-  },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      flex: 1,
+    },
 
-  locationTitle: { fontSize: 12, color: "#777" },
-  locationText: { fontSize: 13, color: "#333", flexShrink: 1 },
+    locationTitle: { fontSize: 12, color: colors.locationTitle },
+    locationText: { fontSize: 13, color: colors.locationText, flexShrink: 1 },
 
-  textContainer: {
-    marginLeft: 8,
-    flex: 1,
-  },
+    textContainer: {
+      marginLeft: 8,
+      flex: 1,
+    },
 
-  centerSection: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
+    centerSection: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+    },
 
-  outerCircle: {
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: "#ddd",
-    justifyContent: "center",
-    alignItems: "center",
-  },
+    outerCircle: {
+      width: 200,
+      height: 200,
+      borderRadius: 100,
+      backgroundColor: colors.sosOuterBg,
+      borderWidth: colors.sosOuterBorderWidth,
+      borderColor: colors.sosOuterBorder,
+      justifyContent: "center",
+      alignItems: "center",
+    },
 
-  innerCircle: {
-    width: 140,
-    height: 140,
-    borderRadius: 100,
-    justifyContent: "center",
-    alignItems: "center",
-  },
+    innerCircle: {
+      width: 140,
+      height: 140,
+      borderRadius: 100,
+      justifyContent: "center",
+      alignItems: "center",
+    },
 
-  buttonText: {
-    fontSize: 32,
-    fontWeight: "bold",
-    color: "#fff",
-  },
+    buttonText: {
+      fontSize: 32,
+      fontWeight: "bold",
+      color: colors.sosButtonText,
+    },
 
-  testButton: {
-    position: "absolute",
-    bottom: 150,
-    backgroundColor: "#a74235",
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-    alignSelf: "center",
-    paddingBottom: 10,
-  },
+    testButton: {
+      position: "absolute",
+      bottom: 150,
+      backgroundColor: colors.testBtnBg,
+      borderWidth: colors.testBtnBorderWidth,
+      borderColor: colors.testBtnBorder,
+      paddingVertical: 10,
+      paddingHorizontal: 20,
+      borderRadius: 10,
+      alignSelf: "center",
+      paddingBottom: 10,
+    },
 
-  testText: {
-    color: "#fff",
-    fontWeight: "bold",
-  },
-});
+    testText: {
+      color: colors.testBtnText,
+      fontWeight: "bold",
+    },
+  });
