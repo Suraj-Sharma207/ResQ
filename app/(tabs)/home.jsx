@@ -35,7 +35,7 @@ export default function Home() {
   const router = useRouter();
   const pathname = usePathname();
   const [contacts, setContacts] = useState([]);
-  const [guideVisible, setGuideVisible] = useState(true);
+  const [guideVisible, setGuideVisible] = useState(false);
   const isTogglingRef = useRef(false);
   const pathnameRef = useRef(pathname);
   const contactsRef = useRef(contacts);
@@ -86,8 +86,8 @@ export default function Home() {
     const checkGuidePref = async () => {
       try {
         const seen = await AsyncStorage.getItem("@resq_user_guide_seen");
-        if (seen === "true") {
-          setGuideVisible(false);
+        if (seen !== "true") {
+          setGuideVisible(true);
         }
       } catch (e) {
         console.error("Error reading guide state", e);

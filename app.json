@@ -55,12 +55,13 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "image": "./assets/images/resq-logo-mark.png",
+          "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#0C0C0B",
           "dark": {
-            "backgroundColor": "#ffffff"
+            "image": "./assets/images/resq-logo-mark.png",
+            "backgroundColor": "#0C0C0B"
           }
         }
       ],
