@@ -31,28 +31,33 @@ import { layout, useAppTheme } from "../../constants/theme";
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 const BLOOD_GROUP_ROWS = [BLOOD_GROUPS.slice(0, 4), BLOOD_GROUPS.slice(4, 8)];
 const MAX_NAME_LENGTH = 50;
-const MAX_PHONE_INPUT_LENGTH = 14; // e.g. "+91 9876543210"
+const MIN_PHONE_DIGITS = 7;
+const MAX_PHONE_DIGITS = 15; // ITU-T E.164 max digits
+const MAX_PHONE_INPUT_LENGTH = 20; // Allows leading '+' and spacing/hyphens
 const MAX_ADDRESS_LENGTH = 150;
 const MAX_ALLERGIES_LENGTH = 120;
 const MAX_NOTE_LENGTH = 300;
 const NAME_REGEX = /^[A-Za-z\s.'-]+$/;
-const PHONE_REGEX = /^(\+91)?\d{10}$/;
+const PHONE_REGEX = /^\+?\d{7,15}$/;
 
 const sanitizePhoneInput = (text) => {
   const cleaned = text.replace(/[^\d+\s-]/g, "");
-  // Keep only a single leading '+' if present.
-  if (cleaned.startsWith("+")) {
-    return "+" + cleaned.slice(1).replace(/\+/g, "");
+  const hasLeadingPlus = cleaned.startsWith("+");
+  const body = (hasLeadingPlus ? cleaned.slice(1) : cleaned).replace(/\+/g, "");
+  let digitCount = 0;
+  let limited = "";
+  for (const ch of body) {
+    if (/\d/.test(ch)) {
+      if (digitCount >= MAX_PHONE_DIGITS) continue;
+      digitCount += 1;
+    }
+    limited += ch;
   }
-  return cleaned.replace(/\+/g, "");
+  return hasLeadingPlus ? `+${limited}` : limited;
 };
 
 const normalizePhone = (trimmedPhone) => {
-  const compact = trimmedPhone.replace(/[\s-]/g, "");
-  if (compact.startsWith("+91")) {
-    return `+91 ${compact.slice(3)}`;
-  }
-  return compact;
+  return trimmedPhone.replace(/[\s-]/g, "");
 };
 
 const EMPTY_PROFILE = {
@@ -219,7 +224,10 @@ export default function Profile() {
     if (trimmedPhone) {
       const compactPhone = trimmedPhone.replace(/[\s-]/g, "");
       if (!PHONE_REGEX.test(compactPhone)) {
-        setValidationError("phone", "Phone number must be 10 digits (or +91 followed by 10 digits).");
+        setValidationError(
+          "phone",
+          `Enter a valid phone number (${MIN_PHONE_DIGITS}–${MAX_PHONE_DIGITS} digits, optional + country code).`
+        );
         return;
       }
       formattedPhone = normalizePhone(trimmedPhone);
@@ -553,7 +561,7 @@ export default function Profile() {
                       onChangeText={(text) => updateDraft("phone", sanitizePhoneInput(text))}
                       onFocus={() => setFocusedField("phone")}
                       onBlur={() => setFocusedField(null)}
-                      placeholder="+91 9876543210"
+                      placeholder="e.g. +91 9876543210"
                       placeholderTextColor={colors.textMuted}
                       keyboardType="phone-pad"
                       maxLength={MAX_PHONE_INPUT_LENGTH}

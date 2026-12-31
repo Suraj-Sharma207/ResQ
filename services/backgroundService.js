@@ -34,7 +34,9 @@ TaskManager.defineTask(SOS_TASK_NAME, async ({ data, error }) => {
 
     const currentSpeed = location.coords.speed || 0;
 
-    console.log(`[Background] Speed: ${currentSpeed.toFixed(2)} m/s`);
+    if (__DEV__) {
+      console.log(`[Background] Speed: ${currentSpeed.toFixed(2)} m/s`);
+    }
 
     // --- BACKGROUND VEHICLE CRASH DETECTION ---
     // If we were going faster than 8m/s (30km/h) and suddenly stop...

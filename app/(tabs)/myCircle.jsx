@@ -16,7 +16,25 @@ import { getLocalContacts, saveLocalContacts } from "../../services/storageServi
 import { layout, useAppTheme } from "../../constants/theme";
 
 const MAX_NAME_LENGTH = 50;
-const PHONE_DIGIT_COUNT = 10;
+const MIN_PHONE_DIGITS = 7;
+const MAX_PHONE_DIGITS = 15; // ITU-T E.164 max digits
+const MAX_PHONE_INPUT_LENGTH = 20; // Allows leading '+' and spacing/hyphens
+
+const sanitizePhoneInput = (text) => {
+  const cleaned = text.replace(/[^\d+\s-]/g, "");
+  const hasLeadingPlus = cleaned.startsWith("+");
+  const body = (hasLeadingPlus ? cleaned.slice(1) : cleaned).replace(/\+/g, "");
+  let digitCount = 0;
+  let limited = "";
+  for (const ch of body) {
+    if (/\d/.test(ch)) {
+      if (digitCount >= MAX_PHONE_DIGITS) continue;
+      digitCount += 1;
+    }
+    limited += ch;
+  }
+  return hasLeadingPlus ? `+${limited}` : limited;
+};
 
 export default function MyCircle() {
   const { colors, isDark } = useAppTheme();
@@ -50,7 +68,10 @@ export default function MyCircle() {
     if (isProcessing) return;
 
     const trimmedName = name.trim();
-    const digitsOnly = phone.replace(/\D/g, "");
+    const trimmedPhone = phone.trim();
+    const hasLeadingPlus = trimmedPhone.startsWith("+");
+    const digitsOnly = trimmedPhone.replace(/\D/g, "");
+    const normalizedPhone = hasLeadingPlus ? `+${digitsOnly}` : digitsOnly;
 
     if (!trimmedName) {
       setErrorMessage("Please enter a contact name.");
@@ -62,8 +83,10 @@ export default function MyCircle() {
       return;
     }
 
-    if (digitsOnly.length !== PHONE_DIGIT_COUNT) {
-      setErrorMessage(`Phone number must be exactly ${PHONE_DIGIT_COUNT} digits.`);
+    if (digitsOnly.length < MIN_PHONE_DIGITS || digitsOnly.length > MAX_PHONE_DIGITS) {
+      setErrorMessage(
+        `Enter a valid phone number (${MIN_PHONE_DIGITS}–${MAX_PHONE_DIGITS} digits, optional + country code).`
+      );
       return;
     }
 
@@ -74,7 +97,7 @@ export default function MyCircle() {
       const newContact = {
         id: Date.now().toString(),
         name: trimmedName,
-        phone: digitsOnly,
+        phone: normalizedPhone,
       };
 
       const updated = [...current, newContact];
@@ -176,18 +199,18 @@ export default function MyCircle() {
               </View>
               <View style={styles.divider} />
               <TextInput
-                placeholder="Phone (10 digits)"
+                placeholder="Phone (e.g. +91 9876543210)"
                 placeholderTextColor={colors.contactsPlaceholder}
                 value={phone}
                 onChangeText={(text) => {
-                  setPhone(text.replace(/\D/g, "").slice(0, PHONE_DIGIT_COUNT));
+                  setPhone(sanitizePhoneInput(text));
                   if (errorMessage) setErrorMessage("");
                 }}
                 onFocus={() => setFocusedField("phone")}
                 onBlur={() => setFocusedField(null)}
-                maxLength={PHONE_DIGIT_COUNT}
+                maxLength={MAX_PHONE_INPUT_LENGTH}
                 style={[styles.textInput, styles.tabularText]}
-                keyboardType="number-pad"
+                keyboardType="phone-pad"
                 editable={!isProcessing}
               />
             </View>
