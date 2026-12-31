@@ -53,9 +53,16 @@ export default function Alert() {
             const phoneNumbers = contacts.map(c => c.phone);
             const lat = coordsRef.current?.latitude;
             const lon = coordsRef.current?.longitude;
-            const mapLink = `http://maps.google.com/?q=${lat},${lon}`;
+            const hasValidCoords =
+              typeof lat === "number" &&
+              Number.isFinite(lat) &&
+              typeof lon === "number" &&
+              Number.isFinite(lon);
+            const locationText = hasValidCoords
+              ? `https://maps.google.com/?q=${lat},${lon}`
+              : "Location unavailable";
 
-            const message = `EMERGENCY! I need help. My location: ${mapLink}`;
+            const message = `EMERGENCY! I need help. My location: ${locationText}`;
 
             if (__DEV__) {
               console.log(`[Alert] Sending Auto-SMS to ${phoneNumbers.length} emergency contact(s)`);

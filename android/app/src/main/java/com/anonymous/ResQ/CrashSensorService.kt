@@ -1,11 +1,14 @@
 package com.anonymous.ResQ
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -16,7 +19,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.app.PendingIntent
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import kotlin.math.sqrt
 
@@ -26,6 +32,8 @@ class CrashSensorService : Service(), SensorEventListener {
     private val CHANNEL_ID = "ResQSosChannel"
     private val EMERGENCY_CHANNEL_ID = "ResQEmergencyAlertChannel"
     private val EMERGENCY_NOTIFICATION_ID = 911
+    private val TAG = "CrashSensorService"
+    private val WAKE_LOCK_TIMEOUT_MS = 12 * 60 * 60 * 1000L // 12-hour safety timeout
 
     // --- WakeLock: keeps CPU alive when screen is off ---
     private var wakeLock: PowerManager.WakeLock? = null
@@ -49,32 +57,66 @@ class CrashSensorService : Service(), SensorEventListener {
         createNotificationChannel()
     }
 
+    private fun hasLocationPermission(): Boolean {
+        val fineGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fineGranted || coarseGranted
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!hasLocationPermission()) {
+            Log.w(TAG, "Stopping CrashSensorService: location permission not granted.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("🚨 ResQ SOS Active")
             .setContentText("Monitoring accelerometer in the background.")
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
 
-        startForeground(144, notification)
+        try {
+            val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, 144, notification, serviceType)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start foreground service: ${e.message}", e)
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
-        // Acquire PARTIAL_WAKE_LOCK so the CPU stays awake even when screen is locked.
-        // Without this, the OS puts the CPU to sleep and the sensor stops firing callbacks.
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "ResQ::CrashSensorWakeLock"
-        )
-        wakeLock?.acquire()
+        // Release any previously held WakeLock before re-acquiring.
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "ResQ::CrashSensorWakeLock"
+            )
+            wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to acquire WakeLock: ${e.message}", e)
+        }
 
         // SENSOR_DELAY_GAME = ~20ms sampling rate (vs SENSOR_DELAY_NORMAL = ~200ms).
         // A car crash impulse lasts 50-150ms — we need 20ms sampling to catch the peak.
         accelerometer?.let {
+            sensorManager.unregisterListener(this)
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
 
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -156,7 +198,7 @@ class CrashSensorService : Service(), SensorEventListener {
                         val emergencyNotification = NotificationCompat.Builder(this, EMERGENCY_CHANNEL_ID)
                             .setContentTitle("🚨 POTENTIAL CRASH DETECTED!")
                             .setContentText("Emergency countdown active. View screen to cancel.")
-                            .setSmallIcon(applicationInfo.icon)
+                            .setSmallIcon(R.drawable.ic_notification)
                             .setPriority(NotificationCompat.PRIORITY_MAX)
                             .setCategory(NotificationCompat.CATEGORY_ALARM)
                             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -196,10 +238,19 @@ class CrashSensorService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         super.onDestroy()
-        sensorManager.unregisterListener(this)
+        try {
+            sensorManager.unregisterListener(this)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to unregister sensor listener: ${e.message}", e)
+        }
         // Release WakeLock to avoid battery drain after service stops
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to release WakeLock: ${e.message}", e)
+        } finally {
+            wakeLock = null
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

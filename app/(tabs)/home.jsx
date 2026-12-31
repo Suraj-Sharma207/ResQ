@@ -12,6 +12,7 @@ import {
   TouchableOpacity, 
   View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Location from "expo-location";
 import useLocation from "../../hooks/useLocation";
 import { getLocalContacts } from "../../services/storageService";
 import { 
@@ -29,6 +30,7 @@ export default function Home() {
   const router = useRouter();
   const [contacts, setContacts] = useState([]);
   const [guideVisible, setGuideVisible] = useState(true);
+  const isTogglingRef = useRef(false);
 
   // 1 = expanded ("How it works ?"), 0 = collapsed ("?")
   const guideCollapseAnim = useRef(new Animated.Value(1)).current;
@@ -109,19 +111,77 @@ export default function Home() {
     }
   };
 
+  const requestNotificationPermission = async () => {
+    if (Platform.OS !== "android" || Platform.Version < 33) return;
+    const postNotifications = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+    if (!postNotifications) return;
+
+    try {
+      await PermissionsAndroid.request(postNotifications, {
+        title: "Notification Permission",
+        message: "Allow notifications so ResQ can show SOS monitoring status and emergency alerts.",
+        buttonPositive: "Allow",
+      });
+    } catch (err) {
+      console.warn("Notification permission request failed:", err);
+    }
+  };
+
   const toggleSOS = async () => {
-    if (!isOn) {
-      if (!checkContacts()) return;
-      const granted = await requestSMSPermission();
-      if (!granted) {
-        Alert.alert("Permission Denied", "Automatic SOS requires SMS permissions. Please enable them in settings.");
+    if (isTogglingRef.current) return;
+    isTogglingRef.current = true;
+
+    try {
+      if (isOn) {
+        try {
+          await stopSOSBackgroundMode();
+        } catch (err) {
+          console.warn("Error stopping SOS background mode:", err);
+        }
+        setIsOn(false);
         return;
       }
-      startSOSBackgroundMode();
-    }else{
-      stopSOSBackgroundMode();
+
+      if (!checkContacts()) return;
+
+      const smsGranted = await requestSMSPermission();
+      if (!smsGranted) {
+        Alert.alert(
+          "Permission Denied",
+          "Automatic SOS requires SMS permissions. Please enable them in settings."
+        );
+        return;
+      }
+
+      let locationGranted = false;
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        locationGranted = status === "granted";
+      } catch (err) {
+        console.warn("Error requesting location permission:", err);
+      }
+
+      if (!locationGranted) {
+        Alert.alert(
+          "Location Permission Required",
+          "Automatic SOS requires location permission to monitor for crashes. Please enable location access in settings."
+        );
+        return;
+      }
+
+      // Non-blocking notification permission request for Android 13+
+      await requestNotificationPermission();
+
+      try {
+        await startSOSBackgroundMode();
+      } catch (err) {
+        console.warn("Error starting SOS background mode:", err);
+      }
+
+      setIsOn(true);
+    } finally {
+      isTogglingRef.current = false;
     }
-    setIsOn(prev => !prev);
   };
 
   // Passed 'isOn' as the second argument to prevent battery drain
@@ -225,7 +285,7 @@ export default function Home() {
         <TouchableOpacity onPress={toggleSOS}
           style={styles.outerCircle}>
           <View style={[styles.innerCircle, { backgroundColor: isOn ? "#39d12f" : "#ff6b4a" }]}>
-            <Text style={styles.buttonText}>{isOn ? "ON" : "OFF"}</Text>
+            <Text style={styles.buttonText}>{isOn ? "OFF" : "ON"}</Text>
           </View>
         </TouchableOpacity>
       </View>
