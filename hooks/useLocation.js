@@ -1,18 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
+import { isValidCoordinate, saveLastLocation } from "../services/storageService";
 
 export default function useLocation(active) {
   const [address, setAddress] = useState("Standby...");
   const [coords, setCoords] = useState(null);
+  const hasLiveFixRef = useRef(false);
 
   useEffect(() => {
     if (!active) {
+      hasLiveFixRef.current = false;
       setAddress("SOS is Off");
       return;
     }
 
+    hasLiveFixRef.current = false;
     setAddress("Fetching location...");
-    
+
     let isMounted = true;
     let subscription = null;
 
@@ -25,6 +29,26 @@ export default function useLocation(active) {
           return;
         }
 
+        // Seed state immediately from last-known fix while waiting for live GPS.
+        try {
+          const lastKnown = await Location.getLastKnownPositionAsync();
+          if (
+            isMounted &&
+            !hasLiveFixRef.current &&
+            lastKnown?.coords &&
+            isValidCoordinate(lastKnown.coords.latitude, lastKnown.coords.longitude)
+          ) {
+            setCoords({
+              latitude: lastKnown.coords.latitude,
+              longitude: lastKnown.coords.longitude,
+            });
+          }
+        } catch (lastKnownErr) {
+          console.warn("Error reading last known location:", lastKnownErr);
+        }
+
+        if (!isMounted) return;
+
         const sub = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.High,
@@ -32,9 +56,14 @@ export default function useLocation(active) {
             distanceInterval: 5,
           },
           async (location) => {
-            if (!isMounted) return;
+            if (!isMounted || !location?.coords) return;
             const { latitude, longitude } = location.coords;
+            if (!isValidCoordinate(latitude, longitude)) return;
+
+            hasLiveFixRef.current = true;
             setCoords({ latitude, longitude });
+            saveLastLocation(latitude, longitude, location.timestamp || Date.now());
+
             try {
               const result = await Location.reverseGeocodeAsync({ latitude, longitude });
               if (!isMounted) return;
@@ -45,7 +74,7 @@ export default function useLocation(active) {
                   .join(", ");
                 setAddress(formattedAddress || "Location found");
               }
-            } catch (error) {
+            } catch {
               if (isMounted) setAddress("Offline (GPS Active)");
             }
           }
@@ -81,7 +110,7 @@ export default function useLocation(active) {
         subscription = null;
       }
     };
-  }, [active]);  
+  }, [active]);
 
   return { address, coords };
 }

@@ -1,6 +1,11 @@
 import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
-import { getLocalContacts } from './storageService';
+import {
+  getLastLocation,
+  getLocalContacts,
+  isValidCoordinate,
+  saveLastLocation,
+} from './storageService';
 import { sendSMS } from './smsService';
 
 const SOS_TASK_NAME = 'resq-sos-background-task';
@@ -16,9 +21,17 @@ TaskManager.defineTask(SOS_TASK_NAME, async ({ data, error }) => {
     return;
   }
 
-  if (data && data.locations) {
+  if (data && Array.isArray(data.locations) && data.locations.length > 0) {
     // Get the most recent location data
     const location = data.locations[0];
+    if (!location?.coords) return;
+
+    const { latitude: lat, longitude: lon } = location.coords;
+    const hasValidFix = isValidCoordinate(lat, lon);
+    if (hasValidFix) {
+      await saveLastLocation(lat, lon, location.timestamp || Date.now());
+    }
+
     const currentSpeed = location.coords.speed || 0;
 
     console.log(`[Background] Speed: ${currentSpeed.toFixed(2)} m/s`);
@@ -27,21 +40,28 @@ TaskManager.defineTask(SOS_TASK_NAME, async ({ data, error }) => {
     // If we were going faster than 8m/s (30km/h) and suddenly stop...
     if (prevSpeed > 8 && currentSpeed < 1 && !isProcessingCrash) {
       isProcessingCrash = true;
-      
+
       try {
         // 1. Fetch contacts from local phone storage
         const contacts = await getLocalContacts();
-        
+
         if (contacts.length > 0) {
-          const lat = location.coords.latitude;
-          const lon = location.coords.longitude;
-          const mapLink = `https://maps.google.com/?q=${lat},${lon}`;
-          const message = `EMERGENCY (Auto-Detected)! I may have been in a crash. My exact location: ${mapLink}`;
-          
+          let locationText = "Location unavailable";
+          if (hasValidFix) {
+            locationText = `https://maps.google.com/?q=${lat},${lon}`;
+          } else {
+            const cached = await getLastLocation();
+            if (cached && isValidCoordinate(cached.latitude, cached.longitude)) {
+              locationText = `Last known: https://maps.google.com/?q=${cached.latitude},${cached.longitude}`;
+            }
+          }
+
+          const message = `EMERGENCY (Auto-Detected)! I may have been in a crash. Location: ${locationText}`;
+
           // Fire the SMS directly from the locked phone!
           const phoneNumbers = contacts.map(c => c.phone);
-          sendSMS(phoneNumbers, message);
-          
+          await sendSMS(phoneNumbers, message);
+
           if (__DEV__) {
             console.log(`[Background] Emergency SMS Dispatched to ${phoneNumbers.length} contact(s)`);
           }

@@ -1,8 +1,6 @@
 package com.anonymous.ResQ
 import expo.modules.splashscreen.SplashScreenManager
 
-import android.app.KeyguardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +14,10 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 import expo.modules.ReactActivityDelegateWrapper
 
 class MainActivity : ReactActivity() {
+  companion object {
+    const val EXTRA_CRASH_ALERT = "crash_alert"
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Set the theme to AppTheme BEFORE onCreate to support
     // coloring the background, status bar, and navigation bar.
@@ -24,42 +26,56 @@ class MainActivity : ReactActivity() {
     // @generated begin expo-splashscreen - expo prebuild (DO NOT MODIFY) sync-f3ff59a738c56c9a6119210cb55f0b613eb8b6af
     SplashScreenManager.registerOnActivity(this)
     // @generated end expo-splashscreen
-    turnScreenOnAndShowWhenLocked()
+    handleCrashAlertIntent(intent)
     super.onCreate(null)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    turnScreenOnAndShowWhenLocked()
+    handleCrashAlertIntent(intent)
   }
 
-  override fun onResume() {
-    super.onResume()
-    turnScreenOnAndShowWhenLocked()
+  private fun isCrashAlertIntent(intent: Intent?): Boolean {
+    if (intent == null) return false
+    if (intent.getBooleanExtra(EXTRA_CRASH_ALERT, false)) return true
+    val data = intent.data
+    return data != null &&
+      data.scheme == "resq" &&
+      (data.host == "alert" || data.path == "/alert")
   }
 
-  override fun onAttachedToWindow() {
-    super.onAttachedToWindow()
-    turnScreenOnAndShowWhenLocked()
+  private fun handleCrashAlertIntent(intent: Intent?) {
+    if (isCrashAlertIntent(intent)) {
+      setCrashAlertWindowFlags(true)
+      intent?.removeExtra(EXTRA_CRASH_ALERT)
+    }
   }
 
-  private fun turnScreenOnAndShowWhenLocked() {
+  fun setCrashAlertWindowFlags(enabled: Boolean) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-      setShowWhenLocked(true)
-      setTurnScreenOn(true)
-      val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-      keyguardManager?.requestDismissKeyguard(this, null)
+      setShowWhenLocked(enabled)
+      setTurnScreenOn(enabled)
     } else {
       @Suppress("DEPRECATION")
-      window.addFlags(
-        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
-        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-      )
+      if (enabled) {
+        window.addFlags(
+          WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+          WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        )
+      } else {
+        window.clearFlags(
+          WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+          WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        )
+      }
     }
-    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+    if (enabled) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
   }
 
   /**

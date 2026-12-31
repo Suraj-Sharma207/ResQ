@@ -1,13 +1,55 @@
 import { useAudioPlayer } from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Location from "expo-location";
 import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, Vibration, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  NativeModules,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  Vibration,
+  View,
+} from "react-native";
 import BackgroundTimer from "react-native-background-timer";
 
 import useLocation from "../hooks/useLocation";
-import { getLocalContacts } from "../services/storageService";
+import {
+  getLastLocation,
+  getLocalContacts,
+  isValidCoordinate,
+} from "../services/storageService";
 import { sendSMS } from "../services/smsService";
+
+const GPS_FETCH_TIMEOUT_MS = 4000;
+const { CrashSensor } = NativeModules;
+
+const setCrashAlertMode = (enabled) => {
+  if (Platform.OS !== "android") return;
+  if (typeof CrashSensor?.setCrashAlertMode !== "function") return;
+  try {
+    CrashSensor.setCrashAlertMode(enabled);
+  } catch (err) {
+    console.warn("Failed to toggle crash alert mode:", err);
+  }
+};
+
+const getCurrentPositionWithTimeout = async (timeoutMs) => {
+  let timeoutId;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error("GPS timeout")), timeoutMs);
+  });
+
+  try {
+    return await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      timeoutPromise,
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+};
 
 export default function Alert() {
   const [time, setTime] = useState(30);
@@ -16,18 +58,30 @@ export default function Alert() {
   const VIBRATION_PATTERN = [0, 500, 200, 500];
   const sirenPlayer = useAudioPlayer(require('../assets/siren.mp3'));
 
-  const { coords } = useLocation();
-  const [sent, setSent] = useState(false);
-  
-  // State to hold emergency contacts
+  const { coords } = useLocation(true);
   const [contacts, setContacts] = useState([]);
   const coordsRef = useRef(coords);
+  const contactsRef = useRef(contacts);
+  const hasSentRef = useRef(false);
+  const redirectTimerRef = useRef(null);
 
   useEffect(() => {
     coordsRef.current = coords;
   }, [coords]);
 
-  // 2. FETCH CONTACTS LOCALLY WHILE TIMER TICKS
+  useEffect(() => {
+    contactsRef.current = contacts;
+  }, [contacts]);
+
+  // Enable lock-screen alert flags only while Alert screen is mounted.
+  useEffect(() => {
+    setCrashAlertMode(true);
+    return () => {
+      setCrashAlertMode(false);
+    };
+  }, []);
+
+  // Fetch contacts locally while timer ticks.
   useEffect(() => {
     const fetchContacts = async () => {
       const localContacts = await getLocalContacts();
@@ -36,55 +90,125 @@ export default function Alert() {
     fetchContacts();
   }, []);
 
-  // --- TIMER & SOS LOGIC ---
-  useEffect(() => {
-    if (sent) return;
+  const safeStopAlert = useCallback(() => {
+    Vibration.cancel();
+    try {
+      sirenPlayer.pause();
+    } catch {
+      console.log("Player already released, safe to ignore.");
+    }
+  }, [sirenPlayer]);
 
-    // REPLACED setInterval WITH NATIVE BACKGROUND TIMER
+  const resolveEmergencyLocation = useCallback(async () => {
+    // 1. Live coords from useLocation(true)
+    const live = coordsRef.current;
+    if (live && isValidCoordinate(live.latitude, live.longitude)) {
+      return `https://maps.google.com/?q=${live.latitude},${live.longitude}`;
+    }
+
+    // 2. Fresh Balanced GPS fix raced against a 4-second timeout
+    try {
+      const { status } = await Location.getForegroundPermissionsAsync();
+      if (status === "granted") {
+        try {
+          const current = await getCurrentPositionWithTimeout(GPS_FETCH_TIMEOUT_MS);
+          const lat = current?.coords?.latitude;
+          const lon = current?.coords?.longitude;
+          if (isValidCoordinate(lat, lon)) {
+            return `https://maps.google.com/?q=${lat},${lon}`;
+          }
+        } catch (gpsErr) {
+          if (__DEV__) {
+            console.warn("[Alert] Current GPS fetch timed out/failed:", gpsErr?.message || gpsErr);
+          }
+        }
+
+        // 3. OS last-known position
+        try {
+          const lastKnown = await Location.getLastKnownPositionAsync();
+          const lat = lastKnown?.coords?.latitude;
+          const lon = lastKnown?.coords?.longitude;
+          if (isValidCoordinate(lat, lon)) {
+            return `Last known: https://maps.google.com/?q=${lat},${lon}`;
+          }
+        } catch (lastErr) {
+          if (__DEV__) {
+            console.warn("[Alert] getLastKnownPositionAsync failed:", lastErr?.message || lastErr);
+          }
+        }
+      }
+    } catch (permErr) {
+      if (__DEV__) {
+        console.warn("[Alert] Location permission check failed:", permErr?.message || permErr);
+      }
+    }
+
+    // 4. Persisted AsyncStorage last valid fix
+    const cached = await getLastLocation();
+    if (cached && isValidCoordinate(cached.latitude, cached.longitude)) {
+      return `Last known: https://maps.google.com/?q=${cached.latitude},${cached.longitude}`;
+    }
+
+    // 5. Fallback string
+    return "Location unavailable";
+  }, []);
+
+  const triggerEmergencySMS = useCallback(async () => {
+    if (hasSentRef.current) return;
+    hasSentRef.current = true;
+
+    try {
+      const currentContacts =
+        contactsRef.current.length > 0 ? contactsRef.current : await getLocalContacts();
+
+      if (currentContacts.length > 0) {
+        const phoneNumbers = currentContacts.map((c) => c.phone);
+        const locationText = await resolveEmergencyLocation();
+        const message = `EMERGENCY! I need help. Location: ${locationText}`;
+
+        if (__DEV__) {
+          console.log(`[Alert] Sending Auto-SMS to ${phoneNumbers.length} emergency contact(s)`);
+        }
+        await sendSMS(phoneNumbers, message);
+      }
+    } catch (err) {
+      console.error("Failed to trigger emergency SMS:", err);
+    } finally {
+      redirectTimerRef.current = setTimeout(() => {
+        safeStopAlert();
+        setCrashAlertMode(false);
+        router.replace("/profile");
+      }, 3000);
+    }
+  }, [resolveEmergencyLocation, router, safeStopAlert]);
+
+  // --- COUNTDOWN TIMER (no side effects inside state updater) ---
+  useEffect(() => {
     BackgroundTimer.runBackgroundTimer(() => {
       setTime((prevTime) => {
         if (prevTime <= 1) {
-          // Kill the native timer
-          BackgroundTimer.stopBackgroundTimer();
-          setSent(true);
-
-          // 4. SEND BACKGROUND SMS TO ALL CONTACTS
-          if (contacts.length > 0) {
-            const phoneNumbers = contacts.map(c => c.phone);
-            const lat = coordsRef.current?.latitude;
-            const lon = coordsRef.current?.longitude;
-            const hasValidCoords =
-              typeof lat === "number" &&
-              Number.isFinite(lat) &&
-              typeof lon === "number" &&
-              Number.isFinite(lon);
-            const locationText = hasValidCoords
-              ? `https://maps.google.com/?q=${lat},${lon}`
-              : "Location unavailable";
-
-            const message = `EMERGENCY! I need help. My location: ${locationText}`;
-
-            if (__DEV__) {
-              console.log(`[Alert] Sending Auto-SMS to ${phoneNumbers.length} emergency contact(s)`);
-            }
-            sendSMS(phoneNumbers, message);
-          }
-
-          // 5. NAVIGATION FIX
-          setTimeout(() => {
-            safeStopAlert();
-            router.replace("/profile");
-          }, 3000);
-
           return 0;
         }
         return prevTime - 1;
       });
     }, 1000);
 
-    // CLEANUP: Kill the native timer if the component unmounts early
-    return () => BackgroundTimer.stopBackgroundTimer();
-  }, [sent, contacts]); 
+    return () => {
+      BackgroundTimer.stopBackgroundTimer();
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // --- TRIGGER SMS EXACTLY ONCE WHEN TIMER REACHES 0 ---
+  useEffect(() => {
+    if (time === 0 && !hasSentRef.current) {
+      BackgroundTimer.stopBackgroundTimer();
+      triggerEmergencySMS();
+    }
+  }, [time, triggerEmergencySMS]);
 
   // --- SIREN & VIBRATION LOGIC ---
   useEffect(() => {
@@ -93,24 +217,25 @@ export default function Alert() {
     sirenPlayer.play();
 
     return () => {
-      Vibration.cancel();
+      safeStopAlert();
     };
   }, []);
 
-  const safeStopAlert = () => {
-    Vibration.cancel();
-    try {
-      sirenPlayer.pause();
-    } catch (error) {
-      console.log("Player already released, safe to ignore.");
-    }
-  };
-
   // --- MANUAL STOP BUTTON ---
   const handleStopAlert = () => {
+    hasSentRef.current = true;
     BackgroundTimer.stopBackgroundTimer();
-    safeStopAlert(); 
-    router.back();
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
+    safeStopAlert();
+    setCrashAlertMode(false);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)/home");
+    }
   };
 
   return (

@@ -13,6 +13,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -30,7 +31,7 @@ class CrashSensorService : Service(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
     private val CHANNEL_ID = "ResQSosChannel"
-    private val EMERGENCY_CHANNEL_ID = "ResQEmergencyAlertChannel"
+    private val EMERGENCY_CHANNEL_ID = "ResQEmergencyAlertChannel_v2"
     private val EMERGENCY_NOTIFICATION_ID = 911
     private val TAG = "CrashSensorService"
     private val WAKE_LOCK_TIMEOUT_MS = 12 * 60 * 60 * 1000L // 12-hour safety timeout
@@ -160,23 +161,19 @@ class CrashSensorService : Service(), SensorEventListener {
                         e.printStackTrace()
                     }
 
-                    // 2. Build full-screen intent for locked screen
-                    val fullScreenIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                    // 2. Build explicit deep-link full-screen intent for locked screen
+                    val fullScreenIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("resq://alert"),
+                        this,
+                        MainActivity::class.java
+                    ).apply {
                         addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP
                         )
-                        putExtra("crash_alert", true)
-                    } ?: Intent(this, MainActivity::class.java).apply {
-                        action = Intent.ACTION_MAIN
-                        addCategory(Intent.CATEGORY_LAUNCHER)
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        )
-                        putExtra("crash_alert", true)
+                        putExtra(MainActivity.EXTRA_CRASH_ALERT, true)
                     }
 
                     val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -202,6 +199,7 @@ class CrashSensorService : Service(), SensorEventListener {
                             .setPriority(NotificationCompat.PRIORITY_MAX)
                             .setCategory(NotificationCompat.CATEGORY_ALARM)
                             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                            .setContentIntent(fullScreenPendingIntent)
                             .setFullScreenIntent(fullScreenPendingIntent, true)
                             .setAutoCancel(true)
                             .build()

@@ -1,16 +1,18 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, usePathname, useRouter } from "expo-router";
 import { useCallback, useState, useEffect, useRef } from "react";
-import { 
-  Alert, 
+import {
+  Alert,
   Animated,
-  Linking, 
-  PermissionsAndroid, 
-  Platform, 
-  StyleSheet, 
-  Text, 
-  TouchableOpacity, 
-  View } from "react-native";
+  Linking,
+  NativeModules,
+  PermissionsAndroid,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import useLocation from "../../hooks/useLocation";
@@ -28,9 +30,20 @@ export default function Home() {
   const [isOn, setIsOn] = useState(false);
   const { address, coords } = useLocation(isOn);
   const router = useRouter();
+  const pathname = usePathname();
   const [contacts, setContacts] = useState([]);
   const [guideVisible, setGuideVisible] = useState(true);
   const isTogglingRef = useRef(false);
+  const pathnameRef = useRef(pathname);
+  const contactsRef = useRef(contacts);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  useEffect(() => {
+    contactsRef.current = contacts;
+  }, [contacts]);
 
   // 1 = expanded ("How it works ?"), 0 = collapsed ("?")
   const guideCollapseAnim = useRef(new Animated.Value(1)).current;
@@ -112,18 +125,50 @@ export default function Home() {
   };
 
   const requestNotificationPermission = async () => {
-    if (Platform.OS !== "android" || Platform.Version < 33) return;
+    if (Platform.OS !== "android" || Platform.Version < 33) return true;
     const postNotifications = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-    if (!postNotifications) return;
+    if (!postNotifications) return true;
 
     try {
-      await PermissionsAndroid.request(postNotifications, {
+      const result = await PermissionsAndroid.request(postNotifications, {
         title: "Notification Permission",
         message: "Allow notifications so ResQ can show SOS monitoring status and emergency alerts.",
         buttonPositive: "Allow",
       });
+      return result === PermissionsAndroid.RESULTS.GRANTED;
     } catch (err) {
       console.warn("Notification permission request failed:", err);
+      return false;
+    }
+  };
+
+  const checkFullScreenIntentPermission = async () => {
+    if (Platform.OS !== "android" || Platform.Version < 34) return true;
+    const canUse = NativeModules.CrashSensor?.canUseFullScreenIntent;
+    if (typeof canUse !== "function") return true;
+
+    try {
+      return Boolean(await canUse());
+    } catch (err) {
+      console.warn("Full-screen intent permission check failed:", err);
+      return false;
+    }
+  };
+
+  const openLockScreenAlertSettings = (needsFullScreenIntent, needsNotifications) => {
+    try {
+      if (
+        needsFullScreenIntent &&
+        !needsNotifications &&
+        typeof NativeModules.CrashSensor?.openFullScreenIntentSettings === "function"
+      ) {
+        NativeModules.CrashSensor.openFullScreenIntentSettings();
+        return;
+      }
+      Linking.openSettings();
+    } catch (err) {
+      console.warn("Failed to open settings:", err);
+      Linking.openSettings();
     }
   };
 
@@ -169,8 +214,32 @@ export default function Home() {
         return;
       }
 
-      // Non-blocking notification permission request for Android 13+
-      await requestNotificationPermission();
+      // Non-blocking lock-screen alert checks for Android 13+ / 14+
+      const notificationsGranted = await requestNotificationPermission();
+      const fullScreenIntentAllowed = await checkFullScreenIntentPermission();
+
+      if (!notificationsGranted || !fullScreenIntentAllowed) {
+        const missingParts = [];
+        if (!notificationsGranted) missingParts.push("Notifications");
+        if (!fullScreenIntentAllowed) missingParts.push("Full-screen alerts");
+
+        Alert.alert(
+          "Lock-Screen Alerts Limited",
+          `SOS is enabled, but ${missingParts.join(" and ")} ${
+            missingParts.length === 1 ? "is" : "are"
+          } disabled. Enable ${
+            missingParts.length === 1 ? "it" : "them"
+          } in Settings so the crash countdown can appear over your lock screen.`,
+          [
+            { text: "Continue", style: "cancel" },
+            {
+              text: "Open Settings",
+              onPress: () =>
+                openLockScreenAlertSettings(!fullScreenIntentAllowed, !notificationsGranted),
+            },
+          ]
+        );
+      }
 
       try {
         await startSOSBackgroundMode();
@@ -186,11 +255,18 @@ export default function Home() {
 
   // Passed 'isOn' as the second argument to prevent battery drain
   useNativeShake(() => {
-    if (!checkContacts()) return;
+    if (pathnameRef.current === "/alert") return;
+    if (!contactsRef.current || contactsRef.current.length === 0) {
+      Alert.alert(
+        "No Contacts Found",
+        "Please add at least one trusted contact before enabling SOS mode."
+      );
+      return;
+    }
 
     console.log("Collision detected! Routing to Alert Screen for 30-sec countdown.");
 
-    router.push("/alert");
+    router.replace("/alert");
   }, isOn);
 
   const openMap = () => {
