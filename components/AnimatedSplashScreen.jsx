@@ -36,10 +36,10 @@ const R_TARGET_TX = 6.3;
 const R_TARGET_TY = 10.1;
 const R_TARGET_SCALE = 0.777;
 
-const EARTH_BG = require("../assets/images/splash-earth-bg.png");
-const FULL_WORDMARK = require("../assets/images/full_ResQ.png");
-const BIG_R = require("../assets/images/big_R.png");
-const BIG_Q = require("../assets/images/big_Q.png");
+const EARTH_BG = require("../assets/images/splash-earth-bg.webp");
+const FULL_WORDMARK = require("../assets/images/full_ResQ.webp");
+const BIG_R = require("../assets/images/big_R.webp");
+const BIG_Q = require("../assets/images/big_Q.webp");
 const FULL_LOGO = require("../assets/images/resq-logo-mark.png");
 
 const WORD_FADE_OUT_MS = 820;
