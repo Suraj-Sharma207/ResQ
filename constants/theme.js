@@ -4,12 +4,10 @@ export const layout = {
   gutter: 20,
   headerTopOffset: 16,
   topMarginRatio: 0.05,
-  iconButtonSize: 40,
   controlHeight: 52,
   radii: {
     card: 16,
     control: 12,
-    iconButton: 12,
     pill: 999,
   },
   typography: {
@@ -48,16 +46,10 @@ export const lightTheme = {
   infoTint: "#DFE4EB",
   warning: "#ff6b4a",
   armed: "#39d12f",
-  showDecorativeCircles: true,
   statusBarStyle: "light",
   statusBarBg: "transparent",
 
   // Home screen
-  homeBgOff: "#ff7043",
-  homeBgOn: "#39d12f",
-  decorCircleBorder1: "rgba(255, 255, 255, 0.07)",
-  decorCircleFill2: "rgba(255, 255, 255, 0.06)",
-  decorCircleBorderBottom: "rgba(255, 255, 255, 0.06)",
   locationCardBg: "#F3EFE9",
   locationCardBorder: "#D8D1C7",
   locationCardBorderWidth: 1,
@@ -78,10 +70,6 @@ export const lightTheme = {
   sosButtonText: "#F5F3EE",
 
   // Profile screen
-  profileGradient: ["#ff8c5a", "#ff6b3d"],
-  profileDecorBorderTop: "rgba(255, 255, 255, 0.08)",
-  profileDecorBorderBottom: "rgba(255, 255, 255, 0.06)",
-  settingsShadowOpacity: 0.08,
   avatarBg: "#3e4956",
   avatarBorder: "rgba(245, 243, 238, 0.55)",
   avatarIcon: "#F5F3EE",
@@ -102,9 +90,6 @@ export const lightTheme = {
   itemValue: "#1E1C1A",
   bloodGroupText: "#D93829",
   itemDivider: "#D8D1C7",
-  editPillBg: "#F3EFE9",
-  editPillBorder: "#D8D1C7",
-  editPillBorderWidth: 1,
   editPillText: "#B83B17",
   shadowColor: "#000",
 
@@ -131,7 +116,6 @@ export const lightTheme = {
   headerSaveText: "#B83B17",
 
   // Contacts (myCircle) screen
-  contactsBg: "#ff7043",
   contactsTitle: "#F5F3EE",
   contactsSubtitle: "#F5F3EE",
   contactsInputBg: "#E8E3DB",
@@ -170,37 +154,6 @@ export const lightTheme = {
 
   // UserGuideModal
   guideOverlayBg: "rgba(15, 23, 42, 0.45)",
-  guideCardBg: "#F3EFE9",
-  guideCardBorder: "transparent",
-  guideCardBorderWidth: 0,
-  guideCardShadowColor: "#0F172A",
-  guideCardShadowOpacity: 0.12,
-  guideHeaderBorder: "#F1F5F9",
-  guideTitle: "#0F172A",
-  guideSubtitle: "#64748B",
-  guideCloseBg: "#F1F5F9",
-  guideCloseIcon: "#64748B",
-  guidePrivacyBg: "#ECFDF5",
-  guidePrivacyBorder: "#D1FAE5",
-  guidePrivacyIcon: "#059669",
-  guidePrivacyHeading: "#065F46",
-  guidePrivacyText: "#047857",
-  guideLine: "#E2E8F0",
-  guideNumberBg: "#FF6347",
-  guideNumberBorder: "transparent",
-  guideNumberBorderWidth: 0,
-  guideNumberText: "#F5F3EE",
-  guideStepTitle: "#0F172A",
-  guideStepDesc: "#64748B",
-  guideCheckboxActive: "#FF6347",
-  guideCheckboxInactive: "#94A3B8",
-  guideCheckboxLabel: "#64748B",
-  guideFooterBg: "#F3EFE9",
-  guideFooterBorder: "#F1F5F9",
-  guideCtaBg: "#FF6347",
-  guideCtaBorder: "transparent",
-  guideCtaBorderWidth: 0,
-  guideCtaText: "#F5F3EE",
 };
 
 export const darkTheme = {
@@ -225,16 +178,10 @@ export const darkTheme = {
   infoTint: "#101924",
   warning: "#D9822B",
   armed: "#229A5B",
-  showDecorativeCircles: false,
   statusBarStyle: "light",
   statusBarBg: "#000000",
 
   // Home screen
-  homeBgOff: "#000000",
-  homeBgOn: "#000000",
-  decorCircleBorder1: "transparent",
-  decorCircleFill2: "transparent",
-  decorCircleBorderBottom: "transparent",
   locationCardBg: "#0E0E0E",
   locationCardBorder: "#222222",
   locationCardBorderWidth: 1,
@@ -255,10 +202,6 @@ export const darkTheme = {
   sosButtonText: "#DCDCE0",
 
   // Profile screen
-  profileGradient: ["#000000", "#000000"],
-  profileDecorBorderTop: "transparent",
-  profileDecorBorderBottom: "transparent",
-  settingsShadowOpacity: 0,
   avatarBg: "#0E0E0E",
   avatarBorder: "#222222",
   avatarIcon: "#DCDCE0",
@@ -279,9 +222,6 @@ export const darkTheme = {
   itemValue: "#DCDCE0",
   bloodGroupText: "#D93829",
   itemDivider: "#222222",
-  editPillBg: "#1A1A1A",
-  editPillBorder: "#222222",
-  editPillBorderWidth: 1,
   editPillText: "#DCDCE0",
   shadowColor: "transparent",
 
@@ -308,7 +248,6 @@ export const darkTheme = {
   headerSaveText: "#DCDCE0",
 
   // Contacts (myCircle) screen
-  contactsBg: "#000000",
   contactsTitle: "#DCDCE0",
   contactsSubtitle: "#8E8E93",
   contactsInputBg: "#000000",
@@ -347,37 +286,6 @@ export const darkTheme = {
 
   // UserGuideModal
   guideOverlayBg: "rgba(0, 0, 0, 0.72)",
-  guideCardBg: "#0E0E0E",
-  guideCardBorder: "#222222",
-  guideCardBorderWidth: 1,
-  guideCardShadowColor: "transparent",
-  guideCardShadowOpacity: 0,
-  guideHeaderBorder: "#222222",
-  guideTitle: "#DCDCE0",
-  guideSubtitle: "#8E8E93",
-  guideCloseBg: "#1A1A1A",
-  guideCloseIcon: "#DCDCE0",
-  guidePrivacyBg: "#1A1A1A",
-  guidePrivacyBorder: "#222222",
-  guidePrivacyIcon: "#229A5B",
-  guidePrivacyHeading: "#DCDCE0",
-  guidePrivacyText: "#8E8E93",
-  guideLine: "#222222",
-  guideNumberBg: "#1A1A1A",
-  guideNumberBorder: "#333333",
-  guideNumberBorderWidth: 1,
-  guideNumberText: "#DCDCE0",
-  guideStepTitle: "#DCDCE0",
-  guideStepDesc: "#8E8E93",
-  guideCheckboxActive: "#229A5B",
-  guideCheckboxInactive: "#8E8E93",
-  guideCheckboxLabel: "#8E8E93",
-  guideFooterBg: "#0E0E0E",
-  guideFooterBorder: "#222222",
-  guideCtaBg: "#1A1A1A",
-  guideCtaBorder: "#333333",
-  guideCtaBorderWidth: 1,
-  guideCtaText: "#DCDCE0",
 };
 
 export function useAppTheme() {

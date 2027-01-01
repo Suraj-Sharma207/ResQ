@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
-  Image,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -12,47 +12,69 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withDelay,
-  withSequence,
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-const LOGO_SIZE = 160;
-const LOGO_PX = 2048;
-const SCALE = LOGO_SIZE / LOGO_PX;
-
-// Exact pixel-matched geometry between resq-logo-mark.png (2048x2048)
-// and resq-pin.png.png (616x882, content 500x774 at 1:1 scale).
-const PIN_W = 616 * SCALE;
-const PIN_H = 882 * SCALE;
-const PIN_TARGET_LEFT = (1288 - 58) * SCALE;
-const PIN_TARGET_TOP = (1222 - 54) * SCALE;
-const PIN_START_TX = LOGO_SIZE / 2 - (PIN_TARGET_LEFT + PIN_W / 2);
-const PIN_START_TY = LOGO_SIZE / 2 - (PIN_TARGET_TOP + PIN_H / 2);
-
+const LOGO_SIZE = 180;
+const WORD_W = 280;
+const WORD_H = (WORD_W * 1512) / 2688; // Exact aspect ratio of full_ResQ.png (2688x1512)
 const BG_COLOR = "#000000";
 const SCRIM_COLOR = "rgba(0, 0, 0, 0.72)";
 
-const EARTH_BG = require("../assets/images/splash-earth-bg.png");
-const LOGO_MARK = require("../assets/images/resq-logo-mark.png");
-const PIN_MARK = require("../assets/images/resq-pin.png.png");
+// Pixel-verified transforms matching big_R.png & big_Q.png directly over full_ResQ.png
+// (0px jump when full_ResQ.png fades out to leave R & Q moving together).
+const R_START_TX = -96.3;
+const R_START_TY = -3.5;
+const R_START_SCALE = 0.677;
+const Q_START_TX = 88.0;
+const Q_START_TY = -2.6;
+const Q_START_SCALE = 0.551;
 
-const GLIDE_DURATION_MS = 750;
+// Pixel-verified locked position of big_R.png onto the inner R of resq-logo-mark.png
+const R_TARGET_TX = 6.3;
+const R_TARGET_TY = 10.1;
+const R_TARGET_SCALE = 0.777;
+
+const EARTH_BG = require("../assets/images/splash-earth-bg.png");
+const FULL_WORDMARK = require("../assets/images/full_ResQ.png");
+const BIG_R = require("../assets/images/big_R.png");
+const BIG_Q = require("../assets/images/big_Q.png");
+const FULL_LOGO = require("../assets/images/resq-logo-mark.png");
+
+const WORD_FADE_OUT_MS = 820;
+const MERGE_START_MS = 900;
+const MERGE_DURATION_MS = 820;
+const LOGO_LOCK_MS = MERGE_START_MS + MERGE_DURATION_MS; // 1720ms: R fully settled inside Q
+const LOGO_IN_DURATION_MS = 320;
+const PARTS_OUT_DELAY_MS = 180; // Wait until full logo is solidly built underneath (zero opacity dip)
+const PARTS_OUT_DURATION_MS = 620;
+const FADE_OUT_START_MS = 3320; // ~800ms hold on crisp final logo (2520 -> 3320ms)
+const FADE_OUT_DURATION_MS = 420;
 
 export default function AnimatedSplashScreen({ onFinish }) {
+  const { height: screenHeight } = useWindowDimensions();
   const [reduceMotion, setReduceMotion] = useState(false);
   const [assetsReady, setAssetsReady] = useState(false);
   const didHideNativeRef = useRef(false);
   const didStartAnimRef = useRef(false);
 
   const containerOpacity = useSharedValue(1);
-  const pinOpacity = useSharedValue(0);
-  const pinScale = useSharedValue(2.15);
-  const pinTX = useSharedValue(PIN_START_TX);
-  const pinTY = useSharedValue(PIN_START_TY);
+  const earthOpacity = useSharedValue(0);
+  const earthTY = useSharedValue(screenHeight * 0.55);
 
-  const logoOpacity = useSharedValue(0);
-  const logoScale = useSharedValue(0.94);
+  const stageOpacity = useSharedValue(0);
+  const wordmarkOpacity = useSharedValue(1);
+  const partsOpacity = useSharedValue(0);
+  const fullLogoOpacity = useSharedValue(0);
+
+  const rTX = useSharedValue(R_START_TX);
+  const rTY = useSharedValue(R_START_TY);
+  const rScale = useSharedValue(R_START_SCALE);
+
+  const qTX = useSharedValue(Q_START_TX);
+  const qTY = useSharedValue(Q_START_TY);
+  const qScale = useSharedValue(Q_START_SCALE);
 
   const hideNativeSplash = useCallback(() => {
     if (didHideNativeRef.current) return;
@@ -96,13 +118,17 @@ export default function AnimatedSplashScreen({ onFinish }) {
     didStartAnimRef.current = true;
 
     if (reduceMotion) {
-      logoOpacity.value = 1;
-      logoScale.value = 1;
-      pinOpacity.value = 0;
+      wordmarkOpacity.value = 0;
+      partsOpacity.value = 0;
+      fullLogoOpacity.value = 1;
+      earthTY.value = 0;
+      earthOpacity.value = 1;
+      stageOpacity.value = 1;
+
       const timer = setTimeout(() => {
         containerOpacity.value = withTiming(
           0,
-          { duration: 200 },
+          { duration: 220 },
           (finished) => {
             if (finished) {
               scheduleOnRN(finishSplash);
@@ -114,52 +140,67 @@ export default function AnimatedSplashScreen({ onFinish }) {
       return () => clearTimeout(timer);
     }
 
-    // 1. Big pin appears at center over dark Earth and holds briefly (~0 -> 750ms)
-    pinOpacity.value = withSequence(
-      withTiming(1, {
-        duration: 280,
-        easing: Easing.out(Easing.cubic),
-      }),
-      withDelay(1370, withTiming(0, { duration: 170 }))
-    );
-    pinScale.value = withTiming(1.85, {
-      duration: 320,
+    // 1. Frame 1: Full custom "ResQ" wordmark fades in on pure black (0 -> 280ms)
+    stageOpacity.value = withTiming(1, {
+      duration: 280,
       easing: Easing.out(Easing.cubic),
     });
 
-    // 2. Pin glides slowly and smoothly into its exact spot in the full logo (750 -> 1500ms)
-    const glideTimer = setTimeout(() => {
-      const glideConfig = {
-        duration: GLIDE_DURATION_MS,
+    // 2. Reveal pre-aligned R & Q directly over full_ResQ.png, then fade "es" out via full_ResQ.png
+    const swapTimer = setTimeout(() => {
+      partsOpacity.value = 1;
+      wordmarkOpacity.value = withTiming(0, {
+        duration: 220,
+        easing: Easing.in(Easing.cubic),
+      });
+    }, WORD_FADE_OUT_MS);
+
+    // 3. R glides cleanly and solidly inside Q while Q expands and Earth rises from below (900 -> 1720ms)
+    const mergeTimer = setTimeout(() => {
+      const mergeConfig = {
+        duration: MERGE_DURATION_MS,
         easing: Easing.inOut(Easing.cubic),
       };
-      pinTX.value = withTiming(0, glideConfig);
-      pinTY.value = withTiming(0, glideConfig);
-      pinScale.value = withTiming(1, glideConfig);
-    }, 750);
+      rTX.value = withTiming(R_TARGET_TX, mergeConfig);
+      rTY.value = withTiming(R_TARGET_TY, mergeConfig);
+      rScale.value = withTiming(R_TARGET_SCALE, mergeConfig);
 
-    // 3. Full logo fades in around the settling pin and holds briefly (1320 -> 2050ms)
-    logoOpacity.value = withDelay(
-      1320,
-      withTiming(1, {
-        duration: 430,
-        easing: Easing.out(Easing.cubic),
-      })
-    );
-    logoScale.value = withDelay(
-      1320,
-      withTiming(1, {
-        duration: 450,
-        easing: Easing.out(Easing.cubic),
-      })
-    );
+      qTX.value = withTiming(0, mergeConfig);
+      qTY.value = withTiming(0, mergeConfig);
+      qScale.value = withTiming(1, mergeConfig);
 
-    // 4. Clean fade out into Home (2050 -> 2500ms)
-    const exitTimer = setTimeout(() => {
+      earthOpacity.value = withTiming(1, {
+        duration: 550,
+        easing: Easing.out(Easing.cubic),
+      });
+      earthTY.value = withTiming(0, {
+        duration: MERGE_DURATION_MS,
+        easing: Easing.out(Easing.cubic),
+      });
+    }, MERGE_START_MS);
+
+    // 4. Only after R is fully inside Q (1720ms): bring real logo in underneath,
+    // then smoothly dissolve R & Q on top so shared pixels stay 100% solid (zero dip).
+    const lockTimer = setTimeout(() => {
+      fullLogoOpacity.value = withTiming(1, {
+        duration: LOGO_IN_DURATION_MS,
+        easing: Easing.out(Easing.cubic),
+      });
+      partsOpacity.value = withDelay(
+        PARTS_OUT_DELAY_MS,
+        withTiming(0, {
+          duration: PARTS_OUT_DURATION_MS,
+          easing: Easing.inOut(Easing.cubic),
+        })
+      );
+    }, LOGO_LOCK_MS);
+
+    // 5. Hold on final logo (2520 -> 3320ms), then fade out smoothly into Home (3320 -> 3740ms)
+    const fadeOutTimer = setTimeout(() => {
       containerOpacity.value = withTiming(
         0,
         {
-          duration: 450,
+          duration: FADE_OUT_DURATION_MS,
           easing: Easing.out(Easing.cubic),
         },
         (done) => {
@@ -168,69 +209,127 @@ export default function AnimatedSplashScreen({ onFinish }) {
           }
         }
       );
-    }, 2050);
+    }, FADE_OUT_START_MS);
 
     return () => {
-      clearTimeout(glideTimer);
-      clearTimeout(exitTimer);
+      clearTimeout(swapTimer);
+      clearTimeout(mergeTimer);
+      clearTimeout(lockTimer);
+      clearTimeout(fadeOutTimer);
     };
   }, [
     assetsReady,
     containerOpacity,
+    earthOpacity,
+    earthTY,
     finishSplash,
-    logoOpacity,
-    logoScale,
-    pinOpacity,
-    pinScale,
-    pinTX,
-    pinTY,
+    fullLogoOpacity,
+    partsOpacity,
+    qScale,
+    qTX,
+    qTY,
+    rScale,
+    rTX,
+    rTY,
     reduceMotion,
+    stageOpacity,
+    wordmarkOpacity,
   ]);
 
   const containerStyle = useAnimatedStyle(() => ({
     opacity: containerOpacity.value,
   }));
 
-  const logoStyle = useAnimatedStyle(() => ({
-    opacity: logoOpacity.value,
-    transform: [{ scale: logoScale.value }],
+  const earthWrapStyle = useAnimatedStyle(() => ({
+    opacity: earthOpacity.value,
   }));
 
-  const pinStyle = useAnimatedStyle(() => ({
-    opacity: pinOpacity.value,
+  const earthStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: earthTY.value }],
+  }));
+
+  const stageStyle = useAnimatedStyle(() => ({
+    opacity: stageOpacity.value,
+  }));
+
+  const wordmarkStyle = useAnimatedStyle(() => ({
+    opacity: wordmarkOpacity.value,
+  }));
+
+  const partsStyle = useAnimatedStyle(() => ({
+    opacity: partsOpacity.value,
+  }));
+
+  const fullLogoStyle = useAnimatedStyle(() => ({
+    opacity: fullLogoOpacity.value,
+  }));
+
+  const rStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: pinTX.value },
-      { translateY: pinTY.value },
-      { scale: pinScale.value },
+      { translateX: rTX.value },
+      { translateY: rTY.value },
+      { scale: rScale.value },
+    ],
+  }));
+
+  const qStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: qTX.value },
+      { translateY: qTY.value },
+      { scale: qScale.value },
     ],
   }));
 
   return (
-    <Animated.View style={[styles.container, containerStyle]} pointerEvents="auto">
+    <Animated.View
+      style={[styles.container, containerStyle]}
+      needsOffscreenAlphaCompositing={true}
+      pointerEvents="auto"
+    >
       <StatusBar style="light" backgroundColor={BG_COLOR} />
 
-      <Image
-        source={EARTH_BG}
-        style={styles.background}
-        resizeMode="cover"
-        onLoadEnd={handleImageReady}
-      />
-
-      <View style={styles.scrim} pointerEvents="none" />
-
-      <View style={styles.stage} pointerEvents="none">
+      <Animated.View
+        style={[styles.earthLayer, earthWrapStyle]}
+        pointerEvents="none"
+      >
         <Animated.Image
-          source={LOGO_MARK}
-          style={[styles.logo, logoStyle]}
+          source={EARTH_BG}
+          style={[styles.background, earthStyle]}
+          resizeMode="cover"
+          onLoadEnd={handleImageReady}
+        />
+
+        <View style={styles.scrim} pointerEvents="none" />
+      </Animated.View>
+
+      <Animated.View style={[styles.stage, stageStyle]} pointerEvents="none">
+        <Animated.Image
+          source={FULL_WORDMARK}
+          style={[styles.wordmark, wordmarkStyle]}
           resizeMode="contain"
         />
 
+        {/* Final logo sits underneath so the shared body stays 100% solid during settle */}
         <Animated.Image
-          source={PIN_MARK}
-          style={[styles.pin, pinStyle]}
+          source={FULL_LOGO}
+          style={[styles.letterLayer, fullLogoStyle]}
           resizeMode="contain"
         />
-      </View>
+
+        <Animated.View style={[styles.stageInner, partsStyle]}>
+          <Animated.Image
+            source={BIG_Q}
+            style={[styles.letterLayer, qStyle]}
+            resizeMode="contain"
+          />
+
+          <Animated.Image
+            source={BIG_R}
+            style={[styles.letterLayer, rStyle]}
+            resizeMode="contain"
+          />
+        </Animated.View>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -242,6 +341,10 @@ const styles = StyleSheet.create({
     zIndex: 999,
     justifyContent: "center",
     alignItems: "center",
+    overflow: "hidden",
+  },
+  earthLayer: {
+    ...StyleSheet.absoluteFillObject,
   },
   background: {
     ...StyleSheet.absoluteFillObject,
@@ -259,15 +362,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  logo: {
+  stageInner: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  wordmark: {
+    position: "absolute",
+    width: WORD_W,
+    height: WORD_H,
+  },
+  letterLayer: {
+    position: "absolute",
     width: LOGO_SIZE,
     height: LOGO_SIZE,
-  },
-  pin: {
-    position: "absolute",
-    width: PIN_W,
-    height: PIN_H,
-    left: PIN_TARGET_LEFT,
-    top: PIN_TARGET_TOP,
   },
 });

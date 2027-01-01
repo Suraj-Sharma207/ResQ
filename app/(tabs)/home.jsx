@@ -438,26 +438,24 @@ export default function Home() {
               </View>
             </View>
           ) : (
-            isDark && (
-              <View style={styles.sosStatusWrapper}>
-                {isOn && (
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[styles.sosStatusGlow, { opacity: glowOpacity }]}
-                  />
-                )}
-                <View
-                  style={[
-                    styles.sosStatusBox,
-                    isOn && styles.sosStatusBoxActive,
-                  ]}
-                >
-                  <Text style={styles.sosStatusText}>
-                    {isOn ? "SOS is On" : "SOS is Off"}
-                  </Text>
-                </View>
+            <View style={styles.sosStatusWrapper}>
+              {isDark && isOn && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.sosStatusGlow, { opacity: glowOpacity }]}
+                />
+              )}
+              <View
+                style={[
+                  styles.sosStatusBox,
+                  isDark && isOn && styles.sosStatusBoxActive,
+                ]}
+              >
+                <Text style={styles.sosStatusText}>
+                  {isOn ? "SOS is On" : "SOS is Off"}
+                </Text>
               </View>
-            )
+            </View>
           )}
           <TouchableOpacity onPress={toggleSOS}
             style={styles.outerCircle}>

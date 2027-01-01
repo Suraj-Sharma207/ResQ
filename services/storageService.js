@@ -15,7 +15,6 @@ export const SMS_MODES = Object.freeze({
 export const SMS_INTERVAL_OPTIONS = Object.freeze([2, 3, 5]);
 export const SMS_MAX_UPDATES_OPTIONS = Object.freeze([3, 5, 10]);
 export const MAX_CUSTOM_SMS_LENGTH = 100;
-export const SMS_SEGMENT_LIMIT = 160;
 export const LOCATION_UNAVAILABLE_TEXT = 'Location unavailable';
 
 export const DEFAULT_SMS_SETTINGS = Object.freeze({
