@@ -8,6 +8,7 @@ android/.gradle/
 .gradle/
 **/android/build/
 **/android/.gradle/
+*.apk
 
 # Expo
 .expo/
