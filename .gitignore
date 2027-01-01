@@ -38,7 +38,24 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
+
+# Android binaries & signing keys
+*.aab
+*.keystore
+!android/app/debug.keystore
+
+# Firebase / Google / service account credentials
+google-services.json
+GoogleService-Info.plist
+*firebase*adminsdk*.json
+serviceAccount*.json
+credentials*.json
+
+# OS clutter
+Thumbs.db
 
 # typescript
 *.tsbuildinfo
@@ -48,8 +65,3 @@ app-example
 # generated native folders — REMOVED: EAS bare workflow needs these committed
 # /ios
 # /android
-
-# Expo
-
-
-.env
